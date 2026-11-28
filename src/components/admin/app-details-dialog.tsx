@@ -863,14 +863,17 @@ export function AppReachTab({
                 const used = calls(need.name);
                 const total = used.reduce((n, m) => n + m.calls, 0);
                 const refused = used.reduce((n, m) => n + m.refused, 0);
-                const block = missing.get(need.name);
+                // A required one's readiness comes with the dialog; an optional
+                // one's with the read, so until then it says only that.
+                const block =
+                  missing.get(need.name) ?? details?.optionalUnready?.find((m) => m.name === need.name);
                 const status: { tone: StatusTone; text: string } = block
                   ? { tone: "warning", text: BLOCK_LABEL[block.state] }
                   : has(details?.disabled, need.name)
                     ? { tone: "warning", text: "Disabled" }
                     : off.has(`optional-connector:${need.name}`)
                       ? { tone: "warning", text: "Turned off for it" }
-                      : need.optional
+                      : need.optional && !details?.optionalUnready
                         ? { tone: "neutral", text: "Optional" }
                         : { tone: "success", text: "Ready" };
                 const writes = need.access === "write";

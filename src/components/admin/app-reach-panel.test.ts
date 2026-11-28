@@ -90,6 +90,7 @@ const reachWith = (manifest: AppManifest, details: Partial<AppReachDetails>) =>
         ownCredentials: [],
         writable: [],
         disabled: [],
+        optionalUnready: [],
         anomalies: [],
         history: [],
         ...details,
@@ -316,4 +317,22 @@ test("what needs an admin is first, each with where it is below; an app with not
   assert.match(words, /^Needs attention Acme CRM isn't configured Connectors ↓ From its manifest/);
   assert.match(words, /Acme CRM crm 1\.0\.0 or later Not configured/);
   assert.doesNotMatch(text(reach(crm)), /Needs attention/);
+});
+
+test("an optional connector says it's optional until read, then whether it's ready and what it needs", () => {
+  const manifest = app({
+    optionalConnectors: ["cal", "mail"],
+    connectorRequirements: [
+      { name: "cal", optional: true, access: "read", version: "1.0.0" },
+      { name: "mail", optional: true, access: "read", version: "1.0.0" },
+    ],
+  });
+  assert.match(text(reach(manifest)), /cal 1\.0\.0 or later Optional/);
+  const words = text(
+    reachWith(manifest, { optionalUnready: [{ name: "cal", displayName: "Acme Calendar", state: "needs-authorization" }] }),
+  );
+  assert.match(words, /cal 1\.0\.0 or later · optional Needs authorization/);
+  assert.match(words, /mail 1\.0\.0 or later · optional Ready/);
+  // Optional, so it isn't something to fix before the app runs.
+  assert.doesNotMatch(words, /Needs attention/);
 });

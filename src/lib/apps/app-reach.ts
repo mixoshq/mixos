@@ -23,6 +23,8 @@ import { getAppCredentialRows } from "@/lib/connectors/app-config";
 import { getWritableConnectors } from "@/lib/connectors/writable";
 import { getDisabledConnectors } from "@/lib/connectors/switch";
 import { appIsolation } from "@/lib/runners/app-runners";
+import { getUnreadyOptionalConnectors } from "./connector-gates";
+import type { MissingConnector } from "./connector-readiness";
 
 /** The audit actions that are an app's trust history. */
 const HISTORY = [
@@ -56,6 +58,12 @@ export interface AppReachDetails {
   writable: string[] | null;
   /** Connectors an admin disabled. */
   disabled: string[] | null;
+  /**
+   * Optional connectors that can't serve it yet, and why: the apps page
+   * passes the dialog the required ones only, since they gate activation.
+   * Null: unreadable.
+   */
+  optionalUnready: MissingConnector[] | null;
   /** Its open anomalies, in words. */
   anomalies: string[];
   /** Its history, newest first: what happened, who did it, when (ISO). */
@@ -75,13 +83,14 @@ async function safely<T>(read: () => Promise<T>, fallback: T): Promise<T> {
 export async function getAppReachDetails(app: AppManifest): Promise<AppReachDetails> {
   const slug = app.slug;
   const connectorNames = app.connectorRequirements.map((r) => r.name);
-  const [observed, anomalies, narrowings, own, writable, disabled, history] = await Promise.all([
+  const [observed, anomalies, narrowings, own, writable, disabled, optionalUnready, history] = await Promise.all([
     safely(() => getObservedActivity(slug), null),
     safely(async () => (await getOpenAnomalies())[slug] ?? [], []),
     safely(() => getAppNarrowings(slug), null),
     safely(() => getAppCredentialRows(slug), null),
     safely(() => getWritableConnectors(connectorNames), null),
     safely(() => getDisabledConnectors(connectorNames), null),
+    safely(() => getUnreadyOptionalConnectors(slug), null),
     safely(
       async () => [
         ...(await sql<{ action: string; actor_email: string; created_at: Date }[]>`
@@ -105,6 +114,7 @@ export async function getAppReachDetails(app: AppManifest): Promise<AppReachDeta
     ownCredentials: own ? [...own.keys()] : null,
     writable: writable ? [...writable.keys()] : null,
     disabled: disabled ? [...disabled.keys()] : null,
+    optionalUnready,
     anomalies: anomalies.map(describeAnomaly),
     history: history.map((h) => ({ action: h.action, actor: h.actor_email, at: new Date(h.created_at).toISOString() })),
   };
