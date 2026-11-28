@@ -4417,7 +4417,7 @@ reason. A proposal is audited against the extension, as `<kind>.propose` or
 `<kind>.propose.rejected`; a MixOS update against the tag, as
 `mixos.update.propose` or `mixos.update.propose.rejected`.
 
-## 33. Runners (Items 5b and 7b)
+## 33. Runners
 
 A runner is a Node process for one Registry app or one connector, so that its
 code runs where none of the platform's secrets, connections or memory are.
@@ -4528,7 +4528,7 @@ them.
 
 Both were measured on an Apple M-series laptop, the Linux one in Docker.
 
-### 33.1 Connectors in runners (Item 7b)
+### 33.1 Connectors in runners
 
 **Where.** `connectorIsolation()` (`src/lib/runners/remote-connector.ts`)
 turns the tier on where all of these hold:
@@ -4617,7 +4617,7 @@ another connector's bundle. It tries for the platform's secrets, its pool, its
 environment, the other connector's bundle, a host it didn't declare, and a
 signal to the platform. It reaches its own credential and nothing else.
 
-### 33.2 Registry apps in runners (Item 5b)
+### 33.2 Registry apps in runners
 
 **Where the tier exists, a Registry app's code runs in its runner, all of
 it.** The tier is the one connectors use (§33.1), applied per app by
