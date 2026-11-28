@@ -3,7 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { requireReadOnlySession } from "@/lib/auth/session";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { checkAppGate } from "@/lib/apps/app-gate";
 import { appRegistry } from "@/generated/app-registry";
 import { createServiceClient } from "@/lib/db/server";
@@ -50,7 +51,7 @@ type RunRow = {
 
 export default async function ScheduledJobsAdminPage() {
   const session = await requireReadOnlySession();
-  await requireAdmin(session);
+  if (!(await adminForPage(session))) return <AdminsOnly />;
 
   const db = createServiceClient();
   const schedulerEnabled = await getSchedulerEnabled();

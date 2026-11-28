@@ -531,3 +531,15 @@ export async function requireAdmin(session: { user: { id: string } }) {
   }
   return dbUser;
 }
+
+/**
+ * For an admin page: the admin, or null when the session isn't an admin's.
+ * The page then says only admins can open it (AdminsOnly), where a throw
+ * would show anyone who followed a link a server error. The same check as
+ * requireAdmin, `is_admin` read from the database; server actions keep
+ * requireAdmin, which throws.
+ */
+export async function adminForPage(session: { user: { id: string } }) {
+  const dbUser = await getUserById(session.user.id);
+  return dbUser?.is_admin ? dbUser : null;
+}

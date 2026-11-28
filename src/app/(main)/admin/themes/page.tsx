@@ -8,7 +8,8 @@ import { ExternalLink, Store } from "lucide-react";
 import { revalidatePath } from "next/cache";
 import { requireReadOnlySession } from "@/lib/auth/session";
 import { docsUrl } from "@/lib/docs";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage, requireAdmin } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { installEnabled } from "@/lib/repository/policy";
 import { themeRegistry } from "@/generated/theme-registry";
 import { getActiveTheme, setActiveTheme } from "@/lib/themes/active";
@@ -21,7 +22,7 @@ export const metadata = { title: "Themes" };
 
 export default async function ThemesAdminPage() {
   const session = await requireReadOnlySession();
-  await requireAdmin(session);
+  if (!(await adminForPage(session))) return <AdminsOnly />;
   const { theme } = await getActiveTheme();
   // On a built deployment with the GitHub App linked, Remove offers a pull
   // request instead; from what is stored, without asking GitHub on every render.

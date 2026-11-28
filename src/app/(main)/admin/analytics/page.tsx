@@ -3,7 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { requireReadOnlySession } from "@/lib/auth/session";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import {
   getAppInstallCounts,
   getWidgetSetupCounts,
@@ -399,7 +400,7 @@ function Header({
 
 export default async function AnalyticsAdminPage({ searchParams }: Props) {
   const session = await requireReadOnlySession();
-  await requireAdmin(session);
+  if (!(await adminForPage(session))) return <AdminsOnly />;
 
   const { range, source } = await searchParams;
   const parsed = Number(range);
