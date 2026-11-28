@@ -26,6 +26,7 @@
 // second replica that ticks afterward sees a future next_run_at and can't
 // double-run — the due-check inside the claim is load-bearing, not cosmetic.
 
+import { appIsolation, remoteHandlerModule } from "@/lib/runners/app-runners";
 import { sql } from "@/lib/db/client";
 import { appRegistry } from "@/generated/app-registry";
 import { jobLoaders } from "@/generated/app-job-loaders";
@@ -280,6 +281,9 @@ async function loadHandler(
   kind: keyof typeof HANDLER_LOADERS,
   name: string,
 ): Promise<Record<string, unknown>> {
+  // A Registry app whose code runs in its runner is never imported here
+  // (src/lib/runners/app-runners.ts).
+  if (appIsolation(slug).on) return remoteHandlerModule(slug, kind, name, JOB_TIMEOUT_MS + 5_000);
   const load = await loadFromMap(HANDLER_LOADERS[kind], handlerLoaderKey(slug, kind, name));
   if (load.kind === "failed") throw load.error;
   if (load.kind === "missing") {

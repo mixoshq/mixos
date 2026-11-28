@@ -4598,7 +4598,7 @@ before: their code can reach whatever the server can.
 **Every app still runs in the server process.** Running a Registry app's code
 in a runner is being built kind by kind:
 
-1. routes (step 3a, this);
+1. routes (step 3a);
 2. jobs, syncs, services, MCP tools and search (3b);
 3. hooks, and its pages and widgets in the browser only (3c).
 
@@ -4633,6 +4633,23 @@ an app's labels say "Runs in the server process", which is still true.
 - **A request reaches the runner without its `Cookie` or `Authorization`
   headers.** The platform already decided who the caller is, and the context
   says so. A raw route's answer comes back without `Set-Cookie`.
+
+**Jobs, syncs, services, MCP tools and search** (step 3b). Each loader
+(the scheduler, the services broker, `loadTool`, the search broker) hands back
+a module whose exports run in the runner (`remoteHandlerModule`). The
+platform keeps everything around each, as in process:
+
+- **Syncs:** the loop, the window and `_sync_state`. `fetchPage`, `upsert`
+  and `onDrained` are each a run, and dates cross as dates.
+- **Services:** the consent, allow-list and gate checks, and the payload
+  guard. A Response crosses whole.
+- **MCP tools:** consent, grant and the tool switch. The input's parse runs in
+  the runner, with the tool's own schema, and the tools list gets the JSON
+  Schema from there (`describeRemoteTool`).
+- **Search:** the result check.
+
+A tool and a search handler run read-only: the run's flag makes the
+database refuse a write, whatever the code does.
 
 **Known limit: the build runs app code.** The registry generator imports
 every app's `route.ts` and `widgets.ts` to read their contracts and widget

@@ -102,21 +102,41 @@ export function appRouteFiles(manifest: AppManifest, appsDir: string = path.join
   return files;
 }
 
+/** A Registry app's handler files, by `<kind>/<name>`: jobs, syncs, services, MCP tools, search. */
+export function appHandlerFiles(manifest: AppManifest, appsDir: string = path.join(ROOT, "apps")): Record<string, string> {
+  const files: Record<string, string> = {};
+  const add = (dir: string, names: Array<{ name: string }> | undefined) => {
+    for (const { name } of names ?? []) files[`${dir}/${name}`] = path.join(appsDir, manifest.slug, dir, `${name}.ts`);
+  };
+  add("jobs", manifest.schedules);
+  add("sync", manifest.sync);
+  add("services", manifest.provides);
+  add("mcp", manifest.mcp);
+  add("search", manifest.search);
+  return files;
+}
+
 /** Build one Registry app's bundle into `outRoot/apps/<slug>/bundle.mjs`. */
 export async function buildAppBundle(
   manifest: AppManifest,
   outRoot: string = BUNDLE_ROOT,
   routeFiles: Record<string, string> = appRouteFiles(manifest),
+  handlerFiles: Record<string, string> = appHandlerFiles(manifest),
 ): Promise<string> {
   const outfile = path.join(outRoot, "apps", manifest.slug, "bundle.mjs");
   const entries = Object.entries(routeFiles);
+  const handlers = Object.entries(handlerFiles);
   await build({
     stdin: {
       contents:
         entries.map(([, file], i) => `import * as r${i} from ${JSON.stringify(file)};`).join("\n") +
+        "\n" +
+        handlers.map(([, file], i) => `import * as h${i} from ${JSON.stringify(file)};`).join("\n") +
         `\nimport { serveApp } from ${JSON.stringify(APP_HOST)};\n` +
         `export const run = serveApp({ manifest: ${JSON.stringify(manifest)}, routes: { ` +
         entries.map(([key], i) => `${JSON.stringify(key)}: r${i}`).join(", ") +
+        ` }, handlers: { ` +
+        handlers.map(([key], i) => `${JSON.stringify(key)}: h${i}`).join(", ") +
         ` } });\n`,
       resolveDir: ROOT,
       sourcefile: `runner-entry-app-${manifest.slug}.ts`,

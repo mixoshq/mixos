@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { appIsolation, describeRemoteTool, remoteHandlerModule } from "@/lib/runners/app-runners";
 import { z } from "zod";
 import { appRegistry } from "@/generated/app-registry";
 import { connectorRegistry } from "@/generated/connector-registry";
@@ -137,6 +138,11 @@ export type McpToolHandler = (
 export interface LoadedTool {
   inputSchema: z.ZodType;
   handler: McpToolHandler;
+  /**
+   * The input schema as JSON Schema, from the tool's runner, where its app
+   * runs isolated: its schema is the app's code, and only there.
+   */
+  describe?: () => Promise<Record<string, unknown>>;
 }
 
 /**
@@ -153,6 +159,14 @@ export async function loadTool(
   slug: string,
   toolName: string,
 ): Promise<LoadedTool | null> {
+  if (appIsolation(slug).on) {
+    const remote = remoteHandlerModule(slug, "mcp", toolName, 32_000);
+    return {
+      handler: remote.default as McpToolHandler,
+      inputSchema: remote.inputSchema as z.ZodType,
+      describe: () => describeRemoteTool(slug, toolName),
+    };
+  }
   const load = await loadFromMap(mcpToolLoaders, handlerLoaderKey(slug, "mcp", toolName));
   if (load.kind === "missing") {
     console.warn(
@@ -256,12 +270,15 @@ export async function describeTool(
 
   let jsonSchema: Record<string, unknown>;
   try {
-    jsonSchema = z.toJSONSchema(loaded.inputSchema, {
-      // MCP clients want a self-contained schema per tool; `io: "input"` keeps
-      // the schema describing what the caller sends rather than what the parse
-      // produces (they differ once defaults or transforms are involved).
-      io: "input",
-    }) as Record<string, unknown>;
+    jsonSchema = loaded.describe
+      ? await loaded.describe()
+      : (z.toJSONSchema(loaded.inputSchema, {
+          // MCP clients want a self-contained schema per tool; `io: "input"`
+          // keeps the schema describing what the caller sends rather than
+          // what the parse produces (they differ once defaults or transforms
+          // are involved).
+          io: "input",
+        }) as Record<string, unknown>);
   } catch (err) {
     console.error(
       `[mcp] omitting ${manifest.slug}__${tool.name} — inputSchema is not expressible as JSON Schema:`,

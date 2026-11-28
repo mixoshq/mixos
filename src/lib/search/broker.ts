@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { appIsolation, remoteHandlerModule } from "@/lib/runners/app-runners";
 import { z } from "zod";
 import { searchLoaders } from "@/generated/app-search-loaders";
 import { checkAppGate } from "@/lib/apps/app-gate";
@@ -51,6 +52,7 @@ export type SearchHandler = (ctx: SearchContext, input: SearchInput) => unknown 
  * apart (src/lib/apps/module-map.ts). The person sees the same either way.
  */
 async function loadSearchHandler(slug: string, name: string): Promise<SearchHandler | null> {
+  if (appIsolation(slug).on) return remoteHandlerModule(slug, "search", name, SEARCH_TIMEOUT_MS + 2_000).default as SearchHandler;
   const load = await loadFromMap(searchLoaders, handlerLoaderKey(slug, "search", name));
   if (load.kind === "missing") {
     console.warn(
