@@ -44,6 +44,7 @@ export interface EscapeCase {
 const APP_ROW = "An app's code is malicious or compromised";
 const TOKEN_ROW = "A shared connector token is stolen";
 const ROUTE_ROW = "A route in an app has a bug";
+const CONNECTOR_ROW = "A connector's code is malicious or compromised";
 
 export const ESCAPES: EscapeCase[] = [
   {
@@ -268,6 +269,7 @@ export const ESCAPES: EscapeCase[] = [
       },
       { file: "src/lib/runners/remote-connector.test.ts", name: "the bundle carries this connector alone, and no database" },
       { file: "src/lib/runners/supervisor.test.ts", name: "every way out the permission model and the bootstrap close is closed" },
+      { file: "src/lib/runners/hostile-connector.test.ts", name: "it holds its own credential and nothing else: no secrets, no pool, no other connector's code, no undeclared host" },
     ],
   },
   {
@@ -278,6 +280,16 @@ export const ESCAPES: EscapeCase[] = [
     tests: [
       { file: "tests/escapes/app-database.integration.test.ts", name: "the limit: the platform's own login reaches every app's tables" },
       { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
+    ],
+  },
+  {
+    id: "connector-undeclared-host",
+    attempt: "A connector's own code sends a request to a host it didn't declare",
+    outcome: { inProcess: "known-limit", isolated: "refused-at-runtime" },
+    threatModelRow: CONNECTOR_ROW,
+    tests: [
+      { file: "tests/escapes/connector-hosts.test.ts", name: "in process, a connector's own code reaches any host" },
+      { file: "src/lib/runners/hostile-connector.test.ts", name: "it holds its own credential and nothing else: no secrets, no pool, no other connector's code, no undeclared host" },
     ],
   },
 ];

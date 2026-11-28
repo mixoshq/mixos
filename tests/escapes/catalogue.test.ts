@@ -47,7 +47,7 @@ test("every label's escapes are cases here, so no label rests on nothing", () =>
 
 test("a known limit is said as one: in-process only, and pinned by a test", () => {
   const limits = ESCAPES.filter((c) => c.outcome.inProcess === "known-limit").map((c) => c.id);
-  assert.deepEqual(limits.sort(), ["connector-reads-another", "platform-login", "pool-on-global"]);
+  assert.deepEqual(limits.sort(), ["connector-reads-another", "connector-undeclared-host", "platform-login", "pool-on-global"]);
 });
 
 test("a route that declares only sessions isn't served to the public", async () => {

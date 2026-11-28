@@ -4592,7 +4592,15 @@ it runs. It can misuse them at the provider, and send them to any host it
 declares, which a publisher who controls one of those hosts would see. Where
 connectors run in the server (Vercel, a development server, or
 `MIXOS_ISOLATION=off`), the threat model's first row applies to them, as
-before: their code can reach whatever the server can.
+before: their code can reach whatever the server can. Its requests there go
+wherever its code sends them, with no relay to check them; that limit is
+pinned by `tests/escapes/connector-hosts.test.ts`.
+
+**The escape suite's hostile connector** (`tests/fixtures/runners/hostile-connector/`,
+`src/lib/runners/hostile-connector.test.ts`) runs in its runner beside
+another connector's bundle. It tries for the platform's secrets, its pool, its
+environment, the other connector's bundle, a host it didn't declare, and a
+signal to the platform. It reaches its own credential and nothing else.
 
 ### 33.2 Registry apps in runners (Item 5b)
 
