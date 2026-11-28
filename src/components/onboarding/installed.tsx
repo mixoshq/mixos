@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
-import { AppWindow, Palette, Plug, type LucideIcon } from "lucide-react";
+import { AppWindow, Palette, Plug, Search, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CARD_SURFACE } from "@/components/ui/card";
 import { fitLogo, type LogoBox } from "@/lib/branding/fit";
@@ -19,8 +19,9 @@ import { useTour } from "./tour-context";
 /**
  * The end of the welcome tour, the moment the takeover has collapsed into
  * the menu bar: "MixOS is yours.", popping in in the middle of the screen,
- * its mark drawing itself on above the headline and the three things there
- * are to add below it.
+ * its mark drawing itself on above the headline and, below it, three things
+ * the person can do now: an admin, add to the install; anyone else, use what
+ * an admin gave them.
  *
  * I'M READY IS THE CELEBRATION. Pressing it — or closing the card any other
  * way, Enter, Escape or a click on the dim — fades the card out and sets the
@@ -43,16 +44,33 @@ import { useTour } from "./tour-context";
  * vanishing, then unmounts.
  */
 
+type Next = { icon: LucideIcon; label: string; line: string };
+
 /**
- * What there is to add, under the headline: words only, no links, each
- * line short enough to sit on one line. The icons are the ones
+ * What there is to add, under the headline, for an admin: words only, no
+ * links, each line short enough to sit on one line. The icons are the ones
  * Administration uses for each (src/lib/admin/sections.ts).
  */
-const EXTENSIONS: { icon: LucideIcon; label: string; line: string }[] = [
+const FOR_ADMINS: Next[] = [
   { icon: AppWindow, label: "Add Apps", line: "Tools for how you work." },
   { icon: Plug, label: "Add Connectors", line: "Plug in your services." },
   { icon: Palette, label: "Add Themes", line: "Make it look like yours." },
 ];
+
+/**
+ * For anyone else: only an admin adds apps, connectors and themes, so what
+ * is theirs is what an admin gave them, their own accounts, and search.
+ */
+const FOR_MEMBERS: Next[] = [
+  { icon: AppWindow, label: "Your Apps", line: "What an admin gave you." },
+  { icon: Plug, label: "My Connections", line: "Connect your own accounts." },
+  { icon: Search, label: "Search", line: "Find anything, anywhere." },
+];
+
+/** What the card offers a person, by whether they are an admin. Exported for its test. */
+export function nextSteps(isAdmin: boolean): readonly Next[] {
+  return isAdmin ? FOR_ADMINS : FOR_MEMBERS;
+}
 
 const MARK_BOX: LogoBox = { height: 88, maxWidth: 200 };
 const LEAVE_MS = 300;
@@ -82,16 +100,18 @@ function wordBox(barBottom: number, vw: number, vh: number): WordBox {
 export default function Installed({
   name,
   logo,
+  isAdmin,
 }: {
   name: string;
   logo: BrandLogo | null;
+  isAdmin: boolean;
 }) {
   const { installed } = useTour();
   if (!installed) return null;
-  return <Message name={name} logo={logo} />;
+  return <Message name={name} logo={logo} isAdmin={isAdmin} />;
 }
 
-function Message({ name, logo }: { name: string; logo: BrandLogo | null }) {
+function Message({ name, logo, isAdmin }: { name: string; logo: BrandLogo | null; isAdmin: boolean }) {
   const { dismissInstalled, burst: burstIn } = useTour();
   const [leaving, setLeaving] = useState(false);
   const mark = logo ? fitLogo(logo, MARK_BOX) : null;
@@ -218,7 +238,7 @@ function Message({ name, logo }: { name: string; logo: BrandLogo | null }) {
               label over its line. Centred as a block there, so the rows
               line up with each other rather than with the card's edge. */}
           <ul className="mx-auto mt-6 grid w-fit grid-cols-1 gap-4 sm:w-full sm:grid-cols-3 sm:gap-3">
-            {EXTENSIONS.map(({ icon: Icon, label, line }) => (
+            {nextSteps(isAdmin).map(({ icon: Icon, label, line }) => (
               <li
                 key={label}
                 className="flex items-center gap-3 text-left sm:flex-col sm:gap-0 sm:text-center"

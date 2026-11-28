@@ -71,7 +71,7 @@ export default async function MainLayout({
               </div>
               <WelcomeTour branding={{ name, menuBarLogo, loginLogo }} />
               <Confetti />
-              <Installed name={name} logo={menuBarLogo} />
+              <Installed name={name} logo={menuBarLogo} isAdmin={session.user.isAdmin} />
               <RegisterServiceWorker />
               <OfflineOverlay />
             </DashboardEditProvider>
