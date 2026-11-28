@@ -14,6 +14,11 @@ import { cn } from "@/lib/utils";
 interface Props {
   apps: AppManifest[];
   installedSlugs: string[];
+  /**
+   * How many apps granted to the user an admin switched off. Not in `apps`;
+   * named when the list is empty, which otherwise reads as nothing granted.
+   */
+  switchedOff?: number;
   /** Start with the Widgets filter on (`?widgets=1`, src/lib/apps/app-manager-url.ts). */
   initialWidgetsOnly?: boolean;
 }
@@ -29,6 +34,7 @@ const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
 export default function AppManagerList({
   apps,
   installedSlugs,
+  switchedOff = 0,
   initialWidgetsOnly = false,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -156,7 +162,11 @@ export default function AppManagerList({
                 ? "No apps with widgets are available to you yet. Ask an admin."
                 : query || fullAppOnly || widgetsOnly || status !== "all"
                   ? "No apps match the current filters."
-                  : "No apps have been granted to you yet. Ask an admin to grant access."}
+                  : switchedOff > 0
+                    ? switchedOff === 1
+                      ? "An admin has switched off the app you were given. It will be back here when it is switched on again."
+                      : `An admin has switched off the ${switchedOff} apps you were given. They will be back here when they are switched on again.`
+                    : "No apps have been granted to you yet. Ask an admin to grant access."}
             </div>
           )}
         </div>

@@ -9,6 +9,7 @@ import {
   ensureUser,
   getUserApps,
   getUserGrantedSlugs,
+  getUserSwitchedOffGrantCount,
 } from "@/lib/apps/access";
 import { appRegistry } from "@/generated/app-registry";
 import AppManagerList from "@/components/apps/app-manager-list";
@@ -25,9 +26,14 @@ export default async function AppsPage({
   const widgetsOnly = (await searchParams)[WIDGETS_PARAM] === "1";
   const session = await requireReadOnlySession();
   const userId = await ensureUser(session.user);
-  const [installedSlugs, grantedSlugs] = await Promise.all([
+  const [installedSlugs, grantedSlugs, switchedOff] = await Promise.all([
     getUserApps(userId),
     getUserGrantedSlugs(userId),
+    // Only for the empty list's words: unread, it says nothing was switched off.
+    getUserSwitchedOffGrantCount(userId).catch((err) => {
+      console.error("[apps] could not count the user's switched-off apps:", err);
+      return 0;
+    }),
   ]);
 
   // What the user holds is what they can turn on: their grants and the global
@@ -76,6 +82,7 @@ export default async function AppsPage({
           key={widgetsOnly ? "widgets" : "all"}
           apps={availableApps}
           installedSlugs={installedSlugs}
+          switchedOff={switchedOff}
           initialWidgetsOnly={widgetsOnly}
         />
       </div>
