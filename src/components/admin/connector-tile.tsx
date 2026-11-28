@@ -85,7 +85,10 @@ export default function ConnectorTile({
         !disabled && TILE_TONE[state],
       )}
     >
-      <div className="flex items-start gap-3">
+      {/* The row wraps: when the tile is too narrow for the name beside a long
+          status ("Needs authorization"), the status drops to a line of its
+          own rather than squeezing the name to nothing. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         {/*
           The icon sits on its own neutral plate rather than directly on the
           tint. A provider's mark is drawn against white and carries its own
@@ -107,14 +110,12 @@ export default function ConnectorTile({
           )}
         </span>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-32 flex-1">
           {/* text-lg is the design system's card-title size (CARD_TITLE in
               ui/card.tsx) — staying on the type scale rather than introducing a
-              one-off size for this one heading. */}
-          <h3
-            className="truncate text-lg font-medium text-foreground"
-            title={connector.displayName}
-          >
+              one-off size for this one heading. The whole name, wrapped if it
+              must be: it is how an admin finds the connector. */}
+          <h3 className="text-lg font-medium text-foreground [overflow-wrap:anywhere]">
             {connector.displayName}
           </h3>
           {/* `title` carries the whole description, since this is a cut of it.
@@ -128,8 +129,8 @@ export default function ConnectorTile({
         </div>
 
         {/* Top right, and `shrink-0` so it never compresses: the status is the
-            one thing this grid exists to show at a glance, so when the row is
-            tight it is the connector's NAME that truncates, not this. */}
+            one thing this grid exists to show at a glance. When the row is
+            tight it wraps under the icon instead. */}
         <span className="shrink-0">
           <StatusPill tone={STATUS_TONE[state]}>
             {STATUS_LABEL[state]}
