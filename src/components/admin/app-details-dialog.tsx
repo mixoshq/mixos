@@ -554,7 +554,7 @@ function More({ summary, children }: { summary: string; children: ReactNode }) {
  * The Reach tab: everything this app can reach, and what it did. From its
  * manifest, what an admin set here, and this host, with beside each what it
  * did in the last 30 days; the labels its manifest earns, with how app
- * isolation works on docs.mixos.org; where it came from; its open anomalies;
+ * isolation works in mixos.org's docs; where it came from; its open anomalies;
  * and its history. Built only from the
  * platform's own records, never from what a publisher says.
  *

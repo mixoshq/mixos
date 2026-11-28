@@ -763,7 +763,7 @@ one of the two, so the tile and the Reach tab show only the labels its
 manifest earns (`manifestLabels`), and the Reach tab says where its code runs
 in its summary. The register review shows them all, from the pending app.json,
 without "No public routes". Browse has only a publisher's claims, so it shows
-none. The Reach tab links to how app isolation works, on docs.mixos.org, for
+none. The Reach tab links to how app isolation works, on mixos.org's docs, for
 what makes each label true.
 
 **The Reach tab**, in an app's details on Admin > Apps, admin-only. A link
