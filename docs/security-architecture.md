@@ -742,7 +742,7 @@ change, and asking for less is no prompt.
   as the `scheduler`. A notice on Admin > Apps says which; removing the limit
   gives it back.
 
-### 3.7 Labels, the Reach page, and the escape suite
+### 3.7 Labels, the Reach tab, and the escape suite
 
 **Labels from enforcement, never from claims**
 ([`src/lib/apps/labels.ts`](../src/lib/apps/labels.ts)). Each label has a
@@ -757,19 +757,30 @@ to break it:
 | No public routes | No route or page open to `public`, `password` or `key` | The gateway's tiers (§1); left off when the routes aren't known yet |
 | Runs in the server process | Every host, today | The threat model's first row |
 
-"Runs isolated" is defined and never shown: no host has an isolated tier (the
-design is `docs/plans/20261128_0146-out-of-process-runners.md`). Labels are
-shown on the tile, on the register review (from the pending app.json, without
-"No public routes"), and on the Reach page. Browse has only a publisher's
-claims, so it shows none.
+"Runs isolated" is shown for a Registry app on a host that runs it in a runner
+(§33.2), and "Runs in the server process" for every other app. Every app has
+one of the two, so the tile and the Reach tab show only the labels its
+manifest earns (`manifestLabels`), and the Reach tab says where its code runs
+in its summary. The register review shows them all, from the pending app.json,
+without "No public routes". Browse has only a publisher's claims, so it shows
+none. The Reach tab links to how app isolation works, on docs.mixos.org, for
+what makes each label true.
 
-**The Reach page**, `/admin/apps/<slug>/reach`, admin-only: its labels with
-their definitions; where it came from and whether its code was reviewed (§31);
-each connector with what an admin set (Changes data, Limited, Own credentials,
-Disabled, turned off) beside the calls it made; each host with the requests
-made and refused; everything else it asks for, and what it asks for beyond its
-approvals (§3.6); open anomalies (§26); and its history from the audit log.
-Built only from the platform's own records.
+**The Reach tab**, in an app's details on Admin > Apps, admin-only. A link
+opens it, `/admin/apps?app=<slug>&tab=reach`, and the old
+`/admin/apps/<slug>/reach` redirects there. First, what needs an admin: a
+required connector that isn't ready, refused connector calls and requests, a
+host it was refused, more than was approved, open anomalies. Then where its
+code runs and the rest at a glance; the labels its manifest earns, with their
+definitions; where it came from and whether its code was reviewed (§31); each
+connector with whether it changes data, what an admin set (Limited, Own
+credentials), whether it is ready (or Disabled, turned off) and the calls it
+made; the hosts it may call with the requests made and refused, each host a
+wildcard covered under its entry, and apart from them any host it was refused;
+everything else it asks for, and what it asks for beyond its approvals (§3.6);
+what an admin can turn off while it runs; open anomalies (§26); and its history
+from the audit log. Built only from the platform's own records; all but its
+labels, which come from its manifest, read when the tab opens.
 
 **The escape suite** ([`tests/escapes/`](../tests/escapes/README.md)).
 [`catalogue.ts`](../tests/escapes/catalogue.ts) lists every known escape, its
@@ -4614,8 +4625,9 @@ it.** The tier is the one connectors use (§33.1), applied per app by
 
 Its pages and widgets load in the browser only. The server never imports any
 of its modules. A local app runs in the server process: it is code you wrote.
-The app's Reach page and the register review label each app "Runs isolated"
-or "Runs in the server process", per app.
+The Reach tab in an app's details says where each app's code runs, isolated
+or in the server, and the register review labels each app "Runs isolated" or
+"Runs in the server process".
 
 **How a route runs there** (`app-runners.ts`, `app-host.ts`):
 

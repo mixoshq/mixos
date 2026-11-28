@@ -2,6 +2,10 @@
   "$schema": "https://mixos.org/schemas/release-notes/v1.json",
   "notes": [
     {
+      "date": "2026-11-28",
+      "note": "An app's Reach is now a tab in its details: what needs attention first, then its labels, connectors and hosts at a glance."
+    },
+    {
       "date": "2026-11-21",
       "note": "Search: press ⌘K (Ctrl+K on Windows) or the magnifying glass in the menu bar to find an app by name, or what's inside your apps. Use the arrow keys and Enter to open a result. My Account › Search sets which apps it looks in, and in what order."
     },

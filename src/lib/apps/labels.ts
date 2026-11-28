@@ -80,6 +80,12 @@ export const LABELS: Record<LabelId, LabelDefinition> = {
 };
 
 /**
+ * How app isolation works, for an admin: what each label promises and what
+ * makes it true. Linked from the Reach tab, under its labels.
+ */
+export const APP_ISOLATION_DOCS = "https://docs.mixos.org/security/app-isolation";
+
+/**
  * How an app's code runs. A local app's always runs in the server process: it
  * is code you wrote. A Registry app's runs isolated where the host has the
  * tier (appIsolation in src/lib/runners/app-runners.ts, server-only, so a
@@ -117,4 +123,14 @@ export function appLabels(
   }
   out.push(tier === "isolated" ? LABELS.isolated : LABELS["in-process"]);
   return out;
+}
+
+/**
+ * The labels an app's manifest earns: all of appLabels but where its code
+ * runs. Every app has one of "Runs isolated" and "Runs in the server
+ * process", so it tells one app from another only beside its tier, and the
+ * tile and the Reach tab say where its code runs on their own terms.
+ */
+export function manifestLabels(app: Parameters<typeof appLabels>[0]): LabelDefinition[] {
+  return appLabels(app).filter((l) => l.id !== "isolated" && l.id !== "in-process");
 }

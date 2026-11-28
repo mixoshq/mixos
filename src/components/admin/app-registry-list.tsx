@@ -4,6 +4,7 @@
 
 "use client";
 
+import type { DialogTab } from "./app-dialog-tabs";
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import type { AppManifest } from "@/lib/apps/types";
@@ -19,6 +20,8 @@ import type { MissingConnector } from "@/lib/apps/connector-readiness";
 import { cn } from "@/lib/utils";
 
 interface Props {
+  /** The app whose details open as the page loads, and on which tab: a link named it. */
+  open?: { slug: string; tab: DialogTab } | null;
   apps: AppManifest[];
   missingConnectorsBySlug: Record<string, MissingConnector[]>;
   /** Grant holders per slug. A slug with no grants is absent, meaning 0. */
@@ -43,6 +46,7 @@ interface Props {
 }
 
 export default function AppRegistryList({
+  open = null,
   apps,
   missingConnectorsBySlug,
   grantCountsBySlug,
@@ -118,6 +122,7 @@ export default function AppRegistryList({
               anomalies={anomaliesBySlug[app.slug] ?? []}
               capabilities={capabilitiesBySlug[app.slug] ?? null}
               onRemove={() => setRemoving({ kind: "app", slug: app.slug, name: app.name })}
+              openTab={open?.slug === app.slug ? open.tab : null}
             />
           ))}
         </div>

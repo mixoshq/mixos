@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { AlertCircle, Search } from "lucide-react";
+import { AlertCircle, Ban, Check, ChevronRight, Search, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import type { AppManifest, EscapeRule } from "@/lib/apps/types";
 import { MIXOS_SOURCE } from "@/lib/apps/types";
 import {
@@ -16,11 +16,14 @@ import {
 } from "@/lib/apps/admin-actions";
 import { Dialog } from "@/components/ui/dialog";
 import type { AppTrust } from "@/lib/apps/app-review";
-import type { ObservedActivity } from "@/lib/apps/detection";
-import { getObservedActivityAction, setCapabilityDeniedAction } from "@/lib/apps/admin-actions";
+import type { AppReachDetails } from "@/lib/apps/app-reach";
+import { APP_ISOLATION_DOCS, manifestLabels } from "@/lib/apps/labels";
+import { getAppReachAction, setCapabilityDeniedAction } from "@/lib/apps/admin-actions";
 import type { CapabilityStatus } from "@/lib/apps/capability-approvals";
 import { describeCapability } from "@/lib/apps/capabilities";
-import { StatusPill } from "@/components/ui/status";
+import { StatusPill, type StatusTone } from "@/components/ui/status";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import FolderTabs from "@/components/ui/folder-tabs";
 import LucideIcon from "@/components/lucide-icon";
 import AppSettingsPanel from "./app-settings-panel";
@@ -48,15 +51,7 @@ import {
   type RemixIndexEntry,
 } from "@/lib/apps/remix";
 
-type DialogTab =
-  | "overview"
-  | "access"
-  | "settings"
-  | "wiring"
-  | "connectors"
-  | "mcp"
-  | "database"
-  | "remixes";
+import type { DialogTab } from "./app-dialog-tabs";
 
 /**
  * Every tab, on every app, always.
@@ -474,14 +469,6 @@ export function MissingConnectorWarning({
 }
 
 /**
- * The Reach tab: what this app calls out to.
- *
- * Two sections, one question: the connectors it calls, which hold credentials
- * for outside services, and the hosts its own code may call, from `egress`.
- * Between them they are every way the app can send data out of the platform.
- * Exported for its test, which renders it on its own.
- */
-/**
  * What an admin can turn off while the app runs (lib/apps/capability-approvals.ts):
  * only what it already handles the absence of. A host turned off is refused
  * as an undeclared one is, an optional connector is absent, a consumed
@@ -526,99 +513,440 @@ export function CapabilityTogglesPanel({ slug, capabilities }: { slug: string; c
   );
 }
 
-/**
- * Observed beside declared: the connector methods the app called and the
- * hosts its own code reached in the last 30 days, with what was refused, from
- * telemetry (lib/apps/detection.ts). Read when the tab opens, as the schema
- * is read when the dialog does. Evidence, not a full account: recording is
- * best-effort.
- */
-export function ObservedActivityPanel({
-  app,
-  load = getObservedActivityAction,
-}: {
-  app: AppManifest;
-  /** For a test: what to read with. */
-  load?: (slug: string) => Promise<ObservedActivity>;
-}) {
-  const [observed, setObserved] = useState<ObservedActivity | null>(null);
-  const [failed, setFailed] = useState(false);
-  const requested = useRef(false);
-  useEffect(() => {
-    if (requested.current) return;
-    requested.current = true;
-    load(app.slug).then(setObserved, () => setFailed(true));
-  }, [app.slug, load]);
+/** Each part of the Reach tab a "Needs attention" line can point to. */
+const REACH_SECTION = {
+  connectors: { id: "reach-connectors", name: "Connectors" },
+  network: { id: "reach-network", name: "Network" },
+  asks: { id: "reach-asks", name: "What it asks for" },
+  activity: { id: "reach-activity", name: "Unusual activity" },
+} as const;
+type ReachSection = keyof typeof REACH_SECTION;
 
-  const listed = new Set(app.egress.map((h) => h.toLowerCase()));
+/** Scroll the dialog to a part of the Reach tab: at once where motion is reduced. */
+function jumpTo(section: ReachSection) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document
+    .getElementById(REACH_SECTION[section].id)
+    ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+}
+
+/**
+ * More about something on a card, closed until asked for, saying in its
+ * summary what it opens to. A native disclosure, so it works before the page
+ * hydrates and a screen reader announces it as one.
+ */
+function More({ summary, children }: { summary: string; children: ReactNode }) {
   return (
-    <section>
-      <SectionHeading>Observed in the last 30 days</SectionHeading>
-      {failed ? (
-        <p className="mt-2 text-sm text-muted-foreground">Couldn&apos;t read what it did.</p>
-      ) : observed === null ? (
-        <p className="mt-2 text-sm text-muted-foreground">Reading…</p>
-      ) : observed.connectorMethods.length === 0 && observed.hosts.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">No connector calls or outside requests.</p>
-      ) : (
-        <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-          {observed.connectorMethods.map((m) => (
-            <li key={`c:${m.subject}`} className="flex flex-wrap items-center gap-2">
-              <Mono>{m.subject}</Mono>
-              <span>{formatCount(m.calls, "call")}</span>
-              {m.refused > 0 && <StatusPill tone="danger">{m.refused} refused</StatusPill>}
-            </li>
-          ))}
-          {observed.hosts.map((h) => (
-            <li key={`h:${h.host}`} className="flex flex-wrap items-center gap-2">
-              <Mono>{h.host}</Mono>
-              <span>{formatCount(h.calls, "request")}</span>
-              {!listed.has(h.host) && h.refused < h.calls && <StatusPill tone="neutral">Through a wildcard</StatusPill>}
-              {h.refused > 0 && <StatusPill tone="danger">{h.refused} refused</StatusPill>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <details className="group mt-2">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded py-1 text-xs font-medium text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden
+          className="h-3.5 w-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        {summary}
+      </summary>
+      <div className="mt-1">{children}</div>
+    </details>
   );
 }
 
-export function AppReachPanel({
+/**
+ * The Reach tab: everything this app can reach, and what it did. From its
+ * manifest, what an admin set here, and this host, with beside each what it
+ * did in the last 30 days; the labels its manifest earns, with how app
+ * isolation works on docs.mixos.org; where it came from; its open anomalies;
+ * and its history. Built only from the
+ * platform's own records, never from what a publisher says.
+ *
+ * Read top down: what needs an admin first, then the facts at a glance, then a
+ * card per label and per connector, the hosts it may call apart from any it
+ * was refused, and its history. Every connector card has the same rows in the
+ * same order, so two apps compare at a glance; its calls by method, which
+ * only some want, are on the card, closed.
+ *
+ * What the manifest and the dialog's props give shows at once; the rest is
+ * read when the tab opens (getAppReachAction), as the schema is read when the
+ * dialog does. Exported for its test, which renders it on its own and hands
+ * it `details` in place of the read.
+ */
+export function AppReachTab({
   app,
   missingConnectors,
+  trust = null,
+  capabilities = null,
+  details: given,
+  load = getAppReachAction,
 }: {
   app: AppManifest;
   missingConnectors: MissingConnector[];
+  trust?: AppTrust | null;
+  capabilities?: CapabilityStatus | null;
+  /** For a test: what the read would return. */
+  details?: AppReachDetails | null;
+  /** For a test: what to read with. */
+  load?: (slug: string) => Promise<AppReachDetails>;
 }) {
+  const [loaded, setLoaded] = useState<AppReachDetails | null>(null);
+  const [failed, setFailed] = useState(false);
+  const requested = useRef(false);
+  useEffect(() => {
+    if (given !== undefined || requested.current) return;
+    requested.current = true;
+    load(app.slug).then(setLoaded, () => setFailed(true));
+  }, [app.slug, given, load]);
+
+  const details = given === undefined ? loaded : given;
+  // From its manifest, so they show at once. Where its code runs is in the
+  // summary, from the read: every app has one of the two.
+  const labels = manifestLabels(app);
   const missing = new Map(missingConnectors.map((m) => [m.name, m]));
+  const off = new Set((capabilities?.deniable ?? []).filter((c) => c.denied).map((c) => `${c.kind}:${c.capability}`));
+  const has = (list: string[] | null | undefined, name: string) => list?.includes(name) === true;
+  const nameOf = (name: string) => details?.connectorNames[name] ?? missing.get(name)?.displayName ?? name;
+  const calls = (name: string) => details?.observed?.connectorMethods.filter((m) => m.subject.startsWith(`${name}.`)) ?? [];
+  const listed = new Set(app.egress.map((h) => h.toLowerCase()));
+  const reached = (host: string) => details?.observed?.hosts.find((h) => h.host === host.toLowerCase());
+  // Hosts it called that its manifest doesn't name exactly: refused every
+  // time, one it may not reach; otherwise, one a wildcard entry covers.
+  const extraHosts = (details?.observed?.hosts ?? []).filter((h) => !listed.has(h.host));
+  const blockedHosts = extraHosts.filter((h) => h.calls > 0 && h.refused === h.calls);
+  const wildcardHosts = extraHosts.filter((h) => !blockedHosts.includes(h));
+  // What it did under one egress entry: its own host, or for a wildcard each
+  // host one level of subdomain beneath the name after "*.".
+  const hitsFor = (entry: string) => {
+    const e = entry.toLowerCase();
+    if (!e.startsWith("*.")) {
+      const r = reached(e);
+      return r ? [r] : [];
+    }
+    const suffix = e.slice(1);
+    return wildcardHosts.filter((h) => h.host.endsWith(suffix) && !h.host.slice(0, -suffix.length).includes("."));
+  };
+  const uncovered = wildcardHosts.filter((h) => !app.egress.some((e) => hitsFor(e).includes(h)));
+  const couldNotRead = <p className="mt-2 text-sm text-muted-foreground">Couldn&apos;t read this.</p>;
+  /** A value still being read: a bar the size of the text it stands for. */
+  const pending = failed ? <span className="text-muted-foreground">—</span> : <Skeleton className="mt-1 h-3.5 w-20" />;
+  // Changes data where it may: before the read, as its manifest asks; after,
+  // only where changes are allowed and an admin didn't take them away.
+  const changesData = (name: string) =>
+    !details || details.writable === null ? true : has(details.writable, name) && !has(details.writesDenied, name);
+  const writers = app.connectorRequirements.filter((n) => n.access === "write" && changesData(n.name)).length;
+  const added = capabilities?.added ?? [];
+
+  // What an admin should look at first, each with where it is below.
+  const attention: Array<{ key: string; text: ReactNode; section: ReachSection }> = [];
+  for (const m of missingConnectors) {
+    attention.push({
+      key: `missing:${m.name}`,
+      section: "connectors",
+      text: (
+        <>
+          <span className="font-semibold">{m.displayName}</span> isn&apos;t {blockDone(m.state)}
+        </>
+      ),
+    });
+  }
+  for (const need of app.connectorRequirements) {
+    const refused = calls(need.name).reduce((n, m) => n + m.refused, 0);
+    if (refused > 0) {
+      attention.push({
+        key: `refused:${need.name}`,
+        section: "connectors",
+        text: (
+          <>
+            {formatCount(refused, "call")} to <span className="font-semibold">{nameOf(need.name)}</span>{" "}
+            {refused === 1 ? "was" : "were"} refused
+          </>
+        ),
+      });
+    }
+  }
+  for (const h of blockedHosts) {
+    attention.push({
+      key: `blocked:${h.host}`,
+      section: "network",
+      text: (
+        <>
+          It tried to reach <Mono>{h.host}</Mono>, which it isn&apos;t allowed to
+        </>
+      ),
+    });
+  }
+  for (const h of details?.observed?.hosts ?? []) {
+    if (h.refused === 0 || blockedHosts.includes(h)) continue;
+    attention.push({
+      key: `refused-host:${h.host}`,
+      section: "network",
+      text: (
+        <>
+          {formatCount(h.refused, "request")} to <Mono>{h.host}</Mono> {h.refused === 1 ? "was" : "were"} refused
+        </>
+      ),
+    });
+  }
+  if (added.length > 0) {
+    attention.push({ key: "added", section: "asks", text: "It asks for more than was approved" });
+  }
+  if (details && details.anomalies.length > 0) {
+    attention.push({
+      key: "anomalies",
+      section: "activity",
+      text:
+        details.anomalies.length === 1
+          ? details.anomalies[0]
+          : `${details.anomalies.length} reports of unusual activity are open`,
+    });
+  }
+
+  const elsewhere: ReactNode[] = [];
+  if (added.length > 0) {
+    elsewhere.push(
+      <li key="added" className="font-medium">
+        Asks for more than was approved: {added.map(describeCapability).join("; ")}
+      </li>,
+    );
+  }
+  if (app.database) elsewhere.push(<li key="db">Has tables of its own, reached as its own database role</li>);
+  if (app.notifications) {
+    elsewhere.push(<li key="push">Sends push notifications{off.has("notifications:") ? " (turned off for it)" : ""}</li>);
+  }
+  for (const c of app.consumes) {
+    elsewhere.push(
+      <li key={`c:${c.app}/${c.service}`}>
+        Asks {c.app}&apos;s {c.service} service{off.has(`consumes:${c.app}/${c.service}`) ? " (turned off for it)" : ""}
+      </li>,
+    );
+  }
+  for (const svc of app.provides) elsewhere.push(<li key={`p:${svc.name}`}>Offers the {svc.name} service</li>);
+  if (app.mcp.length > 0) elsewhere.push(<li key="mcp">{formatCount(app.mcp.length, "MCP tool")}, read-only</li>);
+  if (app.schedules.length > 0) elsewhere.push(<li key="jobs">{formatCount(app.schedules.length, "scheduled job")}</li>);
+  if (app.global) elsewhere.push(<li key="global">Everyone gets it, without a grant</li>);
+
+  const head = "border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground";
+  const th = "px-3 py-1.5 font-semibold";
+  const td = "px-3 py-2 align-top";
+
   return (
     <div className="space-y-8">
+      {attention.length > 0 && (
+        <section aria-labelledby="reach-attention" className="rounded-lg border border-warning p-4">
+          <h3 id="reach-attention" className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <TriangleAlert aria-hidden className="h-4 w-4 shrink-0 text-warning" />
+            Needs attention
+          </h3>
+          <ul className="mt-2 space-y-1.5">
+            {attention.map((a) => (
+              <li
+                key={a.key}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm text-foreground"
+              >
+                <span>{a.text}</span>
+                <button
+                  type="button"
+                  onClick={() => jumpTo(a.section)}
+                  className="shrink-0 rounded text-xs font-medium text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  {REACH_SECTION[a.section].name} ↓
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          From its manifest, what an admin set here, and this host. Beside each, what it did in the last 30 days.
+          Nothing here comes from what its publisher says about it.
+        </p>
+
+        {/* At a glance: the facts an admin looks for first. */}
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="At a glance">
+          {[
+            {
+              term: "Its code runs",
+              value: details ? (details.tier === "isolated" ? "Isolated" : "In the server") : null,
+              note: details ? (details.tier === "isolated" ? "a process of its own" : "MixOS's own process") : "",
+            },
+            {
+              term: "Code review",
+              value: trust ? (trust.reviewed ? "Reviewed" : "Not reviewed") : "Local app",
+              note: trust ? (trust.reviewed && trust.reviewedBy ? `by ${trust.reviewedBy}` : trust.provenance) : "code you wrote",
+            },
+            {
+              term: "Connectors",
+              value: String(app.connectorRequirements.length),
+              note: writers > 0 ? `${writers} change${writers === 1 ? "s" : ""} data` : "none change data",
+            },
+            {
+              term: "Hosts",
+              value: String(app.egress.length),
+              note:
+                blockedHosts.length > 0
+                  ? `${blockedHosts.length} blocked`
+                  : app.egress.length === 0
+                    ? "only through connectors"
+                    : "it may reach",
+            },
+            {
+              term: "Unusual activity",
+              value: details ? (details.anomalies.length > 0 ? String(details.anomalies.length) : "None") : null,
+              note: details && details.anomalies.length > 0 ? "open, below" : "",
+            },
+          ].map((cell) => (
+            <Card key={cell.term} className="px-3 py-2">
+              <dt className="text-xs uppercase tracking-wide text-muted-foreground">{cell.term}</dt>
+              <dd className="mt-0.5 text-sm font-medium text-foreground">{cell.value ?? pending}</dd>
+              {cell.note && <dd className="text-xs text-muted-foreground">{cell.note}</dd>}
+            </Card>
+          ))}
+        </dl>
+      </div>
+
       <section>
+        <SectionHeading>Labels</SectionHeading>
+        {labels.length > 0 ? (
+          <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+            {labels.map((l) => (
+              <li key={l.id}>
+                <Card as="article" className="h-full p-3">
+                  <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <ShieldCheck aria-hidden className="h-4 w-4 shrink-0 text-success" />
+                    {l.label}
+                  </h4>
+                  <p className="mt-1 text-sm text-muted-foreground">{l.definition}</p>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>
+            None. An app earns a label only when its manifest keeps to it: no
+            outside service, no changes to data in one, no other app&apos;s
+            data, or only signed-in people.
+          </Empty>
+        )}
+        <p className="mt-2 text-xs text-muted-foreground">
+          MixOS enforces each label, and tries to break it on every change.{" "}
+          <a
+            href={APP_ISOLATION_DOCS}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-primary underline underline-offset-2 hover:no-underline"
+          >
+            Learn how app isolation works
+            <span aria-hidden> ↗</span>
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </p>
+      </section>
+
+      {trust && (
+        <section>
+          <SectionHeading>Where it came from</SectionHeading>
+          <p className="mt-2 text-sm text-foreground">
+            {trust.provenance}
+            {trust.modified ? ", modified locally" : ""}.{" "}
+            {trust.reviewed
+              ? `Its code was reviewed here${trust.reviewedBy ? ` by ${trust.reviewedBy}` : ""}.`
+              : "Nobody here has reviewed the code it runs."}
+          </p>
+        </section>
+      )}
+
+      <section id={REACH_SECTION.connectors.id} className="scroll-mt-4">
         <SectionHeading>Connectors</SectionHeading>
-        {app.connectors.length > 0 ? (
+        {app.connectorRequirements.length > 0 ? (
           <>
-            {/*
-              The name, the version the app was built against, whether it
-              changes data there, and what the connector still needs before
-              the app can be activated or granted.
-            */}
-            <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-              {app.connectorRequirements
-                .filter((need) => !need.optional)
-                .map((need) => (
-                  <li key={need.name} className="flex flex-wrap items-center gap-2">
-                    <Mono>{need.name}</Mono>
-                    <span>{need.version} or later</span>
-                    {need.access === "write" && (
-                      <StatusPill tone="warning">Changes data</StatusPill>
-                    )}
-                    {missing.get(need.name) && (
-                      <StatusPill tone="warning">
-                        {BLOCK_LABEL[missing.get(need.name)!.state]}
-                      </StatusPill>
-                    )}
+            <ul className="mt-2 space-y-2">
+              {app.connectorRequirements.map((need) => {
+                const used = calls(need.name);
+                const total = used.reduce((n, m) => n + m.calls, 0);
+                const refused = used.reduce((n, m) => n + m.refused, 0);
+                const block = missing.get(need.name);
+                const status: { tone: StatusTone; text: string } = block
+                  ? { tone: "warning", text: BLOCK_LABEL[block.state] }
+                  : has(details?.disabled, need.name)
+                    ? { tone: "warning", text: "Disabled" }
+                    : off.has(`optional-connector:${need.name}`)
+                      ? { tone: "warning", text: "Turned off for it" }
+                      : need.optional
+                        ? { tone: "neutral", text: "Optional" }
+                        : { tone: "success", text: "Ready" };
+                const writes = need.access === "write";
+                const access =
+                  writes && changesData(need.name)
+                    ? "Reads and changes data"
+                    : writes && has(details?.writesDenied, need.name)
+                      ? "Reads data. An admin took away changing it."
+                      : writes
+                        ? "Reads data. Changing data in it isn't allowed here."
+                        : "Reads data";
+                const set = [
+                  has(details?.limited, need.name) && "Limited",
+                  has(details?.ownCredentials, need.name) && "Its own credentials",
+                ].filter((s): s is string => typeof s === "string");
+                return (
+                  <li key={need.name}>
+                    <Card as="article" className="p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-semibold text-foreground">{nameOf(need.name)}</h4>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            <Mono>{need.name}</Mono> {need.version} or later
+                            {need.optional && status.text !== "Optional" ? " · optional" : ""}
+                          </p>
+                        </div>
+                        <StatusPill tone={status.tone}>{status.text}</StatusPill>
+                      </div>
+                      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+                        <dt className="text-muted-foreground">Can</dt>
+                        <dd className={writes && changesData(need.name) ? "font-medium text-foreground" : "text-foreground"}>
+                          {access}
+                        </dd>
+                        <dt className="text-muted-foreground">Set by an admin</dt>
+                        <dd className="text-foreground">
+                          {!details ? (
+                            pending
+                          ) : set.length > 0 ? (
+                            set.join(" · ")
+                          ) : (
+                            <span className="text-muted-foreground">Nothing</span>
+                          )}
+                        </dd>
+                        <dt className="text-muted-foreground">Last 30 days</dt>
+                        <dd className="text-foreground">
+                          {!details ? (
+                            pending
+                          ) : total === 0 ? (
+                            <span className="text-muted-foreground">No calls</span>
+                          ) : (
+                            <>
+                              {formatCount(total, "call")}
+                              {refused > 0 && <span className="font-medium text-destructive">, {refused} refused</span>}
+                            </>
+                          )}
+                        </dd>
+                      </dl>
+                      {used.length > 0 && (
+                        <More summary="Calls by method">
+                          <ul className="space-y-0.5 text-xs">
+                            {used.map((m) => (
+                              <li key={m.subject} className="flex flex-wrap items-baseline gap-x-3">
+                                <Mono>{m.subject.slice(need.name.length + 1)}</Mono>
+                                <span className="text-muted-foreground">
+                                  {formatCount(m.calls, "call")}
+                                  {m.refused ? `, ${m.refused} refused` : ""}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </More>
+                      )}
+                    </Card>
                   </li>
-                ))}
+                );
+              })}
             </ul>
             {missingConnectors.length > 0 && (
               <p className="mt-3 text-xs text-muted-foreground">
@@ -644,15 +972,12 @@ export function AppReachPanel({
       </section>
 
       {/*
-        The hosts the app's own code may call, from the manifest's `egress`.
-        context.http checks every request against this list, resolves the
-        name, re-checks each address against private ranges, and repeats both
-        on every redirect (src/lib/apps/http.ts), and the build refuses every
-        other way out of app code, so with its connectors this is where the
-        app's own code can send data. It is the field the Permissions guide on
-        mixos.org tells an admin to read first.
+        The hosts the app's own code may call, from the manifest's `egress`,
+        and any other it tried. context.http checks every request against the
+        list, resolves the name, re-checks each address against private
+        ranges, and repeats both on every redirect (src/lib/apps/http.ts).
       */}
-      <section>
+      <section id={REACH_SECTION.network.id} className="scroll-mt-4">
         <SectionHeading>Network</SectionHeading>
         {app.egress.length > 0 ? (
           <>
@@ -662,19 +987,164 @@ export function AppReachPanel({
               {app.egress.some((host) => host.startsWith("*.")) &&
                 " An entry starting with *. covers one level of subdomain under the name after it, and not that name itself."}
             </p>
-            <ul className="mt-2 space-y-1 text-sm">
-              {app.egress.map((host) => (
-                <li key={host}>
-                  <Mono>{host}</Mono>
-                </li>
-              ))}
-            </ul>
+            <Card as="div" className="mt-2">
+              <ul className="divide-y divide-border">
+                {app.egress.map((host) => {
+                  const hits = hitsFor(host);
+                  const total = hits.reduce((n, h) => n + h.calls, 0);
+                  const refused = hits.reduce((n, h) => n + h.refused, 0);
+                  const turnedOff = off.has(`egress:${host.toLowerCase()}`);
+                  const Icon = turnedOff ? Ban : Check;
+                  return (
+                    <li key={host} className="px-3 py-2 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                        <span className="flex items-center gap-2">
+                          <Icon aria-hidden className={`h-4 w-4 shrink-0 ${turnedOff ? "text-warning" : "text-success"}`} />
+                          <Mono>{host}</Mono>
+                          {turnedOff && <StatusPill tone="warning">Turned off for it</StatusPill>}
+                        </span>
+                        <span className="text-foreground">
+                          {!details ? (
+                            pending
+                          ) : hits.length > 0 ? (
+                            <>
+                              {formatCount(total, "request")}
+                              {refused > 0 && <span className="font-medium text-destructive">, {refused} refused</span>}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">Not used yet</span>
+                          )}
+                        </span>
+                      </div>
+                      {host.startsWith("*.") && hits.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 pl-6 text-xs" aria-label={`Hosts ${host} covered`}>
+                          {hits.map((h) => (
+                            <li key={h.host} className="flex flex-wrap items-baseline justify-between gap-x-4">
+                              <Mono>{h.host}</Mono>
+                              <span className="text-muted-foreground">
+                                {formatCount(h.calls, "request")}
+                                {h.refused > 0 ? `, ${h.refused} refused` : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+                {uncovered.map((h) => (
+                  <li key={`w:${h.host}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
+                    <span className="flex items-center gap-2">
+                      <Check aria-hidden className="h-4 w-4 shrink-0 text-success" />
+                      <Mono>{h.host}</Mono>
+                      <span className="text-xs text-muted-foreground">through a wildcard</span>
+                    </span>
+                    <span className="text-foreground">
+                      {formatCount(h.calls, "request")}
+                      {h.refused > 0 && <span className="font-medium text-destructive">, {h.refused} refused</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           </>
         ) : (
           <Empty>
-            This app makes no outbound calls of its own. It reaches outside
-            services only through its connectors.
+            {blockedHosts.length > 0
+              ? "This app may call no host of its own. It reaches outside services only through its connectors."
+              : "This app makes no outbound calls of its own. It reaches outside services only through its connectors."}
           </Empty>
+        )}
+        {blockedHosts.length > 0 && (
+          <div role="group" aria-labelledby="reach-blocked" className="mt-3 rounded-lg border border-destructive p-3">
+            <p id="reach-blocked" className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Ban aria-hidden className="h-4 w-4 shrink-0 text-destructive" />
+              Blocked
+            </p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              It tried to reach {blockedHosts.length === 1 ? "a host" : "hosts"} it isn&apos;t allowed to. Every
+              request was refused.
+            </p>
+            <ul className="mt-2 space-y-1">
+              {blockedHosts.map((h) => (
+                <li key={h.host} className="flex flex-wrap items-center justify-between gap-x-4 text-sm">
+                  <span className="flex items-center gap-2">
+                    <X aria-hidden className="h-4 w-4 shrink-0 text-destructive" />
+                    <Mono>{h.host}</Mono>
+                  </span>
+                  <span className="text-foreground">
+                    {h.calls} {h.calls === 1 ? "try" : "tries"}, refused
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {capabilities && capabilities.deniable.length > 0 && (
+        <CapabilityTogglesPanel slug={app.slug} capabilities={capabilities} />
+      )}
+
+      <section id={REACH_SECTION.asks.id} className="scroll-mt-4">
+        <SectionHeading>Everything else it asks for</SectionHeading>
+        {elsewhere.length > 0 ? (
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-foreground">{elsewhere}</ul>
+        ) : (
+          <Empty>Nothing else.</Empty>
+        )}
+      </section>
+
+      {details && details.anomalies.length > 0 && (
+        <section id={REACH_SECTION.activity.id} className="scroll-mt-4">
+          <SectionHeading>Unusual activity</SectionHeading>
+          <ul className="mt-2 space-y-1.5 rounded-lg border border-warning p-3 text-sm text-foreground">
+            {details.anomalies.map((a, i) => (
+              <li key={i} className="flex items-start gap-2">
+                <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <span>{a}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <SectionHeading>History</SectionHeading>
+        {!details ? (
+          failed ? (
+            couldNotRead
+          ) : (
+            <div className="mt-2 space-y-2">
+              <span className="sr-only">Reading…</span>
+              <Skeleton className="h-8" repeat={3} />
+            </div>
+          )
+        ) : details.history.length === 0 ? (
+          <Empty>Nothing recorded yet.</Empty>
+        ) : (
+          <div className="mt-2 overflow-x-auto rounded-lg border border-border">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className={head}>
+                  <th scope="col" className={th}>When</th>
+                  <th scope="col" className={th}>What happened</th>
+                  <th scope="col" className={th}>By</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {details.history.map((h, i) => (
+                  <tr key={i}>
+                    <td className={`${td} whitespace-nowrap font-mono text-xs text-muted-foreground`}>
+                      {h.at.slice(0, 16).replace("T", " ")}
+                    </td>
+                    <td className={td}>{h.action}</td>
+                    <td className={`${td} text-muted-foreground`}>{h.actor}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>
@@ -1029,6 +1499,7 @@ export default function AppDetailsDialog({
   open,
   onClose,
   onRemove,
+  initialTab,
   trust = null,
   capabilities = null,
 }: {
@@ -1052,8 +1523,10 @@ export default function AppDetailsDialog({
   onClose: () => void;
   /** Opens the Remove dialog in this one's place, from the footer's Remove. */
   onRemove?: () => void;
+  /** The tab it opens on: Overview unless a link names another (./app-dialog-tabs.ts). */
+  initialTab?: DialogTab;
 }) {
-  const [tab, setTab] = useState<DialogTab>("overview");
+  const [tab, setTab] = useState<DialogTab>(initialTab ?? "overview");
   const [schema, setSchema] = useState<AppSchemaTable[] | null>(null);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
@@ -1407,19 +1880,12 @@ export default function AppDetailsDialog({
       )}
 
       {tab === "connectors" && (
-        <div className="space-y-8">
-          <Link
-            href={`/admin/apps/${app.slug}/reach`}
-            className="inline-block text-sm font-medium text-primary underline underline-offset-2 hover:no-underline"
-          >
-            Open its Reach page: everything it can reach, what it did, its labels and its history
-          </Link>
-          <AppReachPanel app={app} missingConnectors={missingConnectors} />
-          {capabilities && capabilities.deniable.length > 0 && (
-            <CapabilityTogglesPanel slug={app.slug} capabilities={capabilities} />
-          )}
-          <ObservedActivityPanel app={app} />
-        </div>
+        <AppReachTab
+          app={app}
+          missingConnectors={missingConnectors}
+          trust={trust ?? null}
+          capabilities={capabilities ?? null}
+        />
       )}
 
       {tab === "mcp" && <McpToolsPanel app={app} />}

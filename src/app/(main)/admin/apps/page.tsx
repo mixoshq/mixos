@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { dialogTabFromParam } from "@/components/admin/app-dialog-tabs";
 import { Suspense } from "react";
 import Link from "next/link";
 import { ExternalLink, Store } from "lucide-react";
@@ -25,7 +26,14 @@ import PendingInstalls from "@/components/admin/pending/pending-installs";
 import RegistryNotices from "@/components/admin/registry-notices";
 import { getActiveTheme } from "@/lib/themes/active";
 
-export default async function AppsAdminPage() {
+export default async function AppsAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // A link to one app's details, on a tab: /admin/apps?app=<slug>&tab=reach.
+  const query = await searchParams;
+  const openSlug = typeof query.app === "string" && appRegistry.some((a) => a.slug === query.app) ? query.app : null;
   const session = await requireReadOnlySession();
   await requireAdmin(session);
 
@@ -162,6 +170,7 @@ export default async function AppsAdminPage() {
       />
       <AppRegistryList
         apps={appRegistry}
+        open={openSlug ? { slug: openSlug, tab: dialogTabFromParam(query.tab) } : null}
         missingConnectorsBySlug={missingConnectorsBySlug}
         grantCountsBySlug={grantCountsBySlug}
         tableCountsBySlug={tableCountsBySlug}
