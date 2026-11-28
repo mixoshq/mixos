@@ -1,0 +1,238 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * A Registry app's routes in its runner (Item 5b, step 3a), against a real
+ * Postgres: the fixture app (tests/fixtures/runners/app/) bundled as
+ * `npm run build` bundles it, its table made by the release step's app
+ * migrations, and its routes run through the platform's route pipeline
+ * (runRoute), which is what the gateway and callAppRoute call. Skipped
+ * without MIXOS_TEST_DATABASE_URL, or on a Node without the network
+ * permission.
+ */
+
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import postgres, { type Sql } from "postgres";
+import { migratePlatform } from "../../../scripts/platform-migrations";
+import { migrateAppSchemas, type MigratedApp } from "../../../scripts/app-migrations";
+import type { AppManifest, RouteContract } from "@/lib/apps/types";
+import { isolationSupport } from "./supervisor";
+
+const REPO = path.resolve(__dirname, "../../..");
+const FIXTURE = path.join(REPO, "tests/fixtures/runners/app");
+const serverUrl = process.env.MIXOS_TEST_DATABASE_URL;
+const skip = !serverUrl
+  ? "set MIXOS_TEST_DATABASE_URL to run against a real Postgres"
+  : isolationSupport().supported
+    ? false
+    : "this Node has no network permission";
+const run = randomBytes(3).toString("hex");
+const database = `mixos_apprun_${run}`;
+const owner = `mixos_apprun_owner_${run}`;
+const password = randomBytes(12).toString("hex");
+const SLUG = `rapp-${run}`;
+
+const method = (m: string, extra: Partial<RouteContract["methods"][number]> = {}) => ({
+  method: m as "GET",
+  auth: ["public"] as never[],
+  roles: [] as string[],
+  budget: { connectorCalls: 100, ms: 30_000 },
+  raw: false,
+  hasInput: false,
+  hasOutput: false,
+  ...extra,
+});
+
+const ROUTES: RouteContract[] = [
+  { path: "items", params: [], methods: [method("GET", { hasOutput: true }), method("POST", { hasInput: true, hasOutput: true })] },
+  { path: "items/[id]", params: ["id"], methods: [method("GET", { hasInput: true, hasOutput: true })] },
+  { path: "echo", params: [], methods: [method("GET", { hasInput: true, hasOutput: true })] },
+  { path: "raw", params: [], methods: [method("GET", { raw: true })] },
+  { path: "role", params: [], methods: [method("GET", { auth: ["session"] as never[], roles: ["approver"], hasOutput: true })] },
+];
+
+async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+  const { log, warn, error } = console;
+  console.log = console.warn = console.error = () => {};
+  try {
+    return await fn();
+  } finally {
+    Object.assign(console, { log, warn, error });
+  }
+}
+
+describe("a Registry app's routes in its runner", { skip }, () => {
+  let admin: Sql;
+  let pool: Sql;
+  let work = "";
+  let p: typeof import("./app-runners") &
+    typeof import("./remote-connector") &
+    typeof import("@/lib/apps/route") &
+    typeof import("@/lib/apps/route-loader") &
+    typeof import("@/generated/app-registry") &
+    typeof import("@/generated/registry-installs") & { platformSql: Sql };
+  let manifest: AppManifest;
+
+  /** Run one of the fixture's routes through the platform's pipeline. */
+  async function call(
+    routePattern: string,
+    url: string,
+    init: RequestInit = {},
+    context: Record<string, unknown> = {},
+    pathParams: Record<string, string> = {},
+  ): Promise<Response> {
+    const load = await p.loadRouteModule(SLUG, routePattern);
+    assert.equal(load.kind, "loaded");
+    const m = (init.method ?? "GET").toUpperCase();
+    const def = (load as { module: Record<string, unknown> }).module[m];
+    return p.runRoute(def as never, new Request(`http://localhost/api/p/${SLUG}/${url}`, init), {
+      context: { user: null, manifest, connectors: {}, db: {}, auth: "public", ...context } as never,
+      appSlug: SLUG,
+      routePattern,
+      method: m,
+      pathParams,
+    });
+  }
+
+  before(async () => {
+    admin = postgres(serverUrl!, { max: 1, onnotice: () => {} });
+    const [{ superuser }] = await admin<{ superuser: boolean }[]>`select rolsuper as superuser from pg_roles where rolname = current_user`;
+    await admin.unsafe(`create role ${owner} login createrole password '${password}'`);
+    if (!superuser) await admin.unsafe(`grant ${owner} to current_user`);
+    await admin.unsafe(`create database ${database} owner ${owner}`);
+    const url = new URL(serverUrl!);
+    url.username = owner;
+    url.password = password;
+    url.pathname = `/${database}`;
+    pool = postgres(url.toString(), { max: 3, prepare: false, onnotice: () => {} });
+
+    work = fs.mkdtempSync(path.join(os.tmpdir(), "mixos-apprun-"));
+    const appsDir = path.join(work, "apps");
+    fs.mkdirSync(path.join(appsDir, SLUG, "migrations"), { recursive: true });
+    fs.copyFileSync(path.join(FIXTURE, "migrations", "001_t.sql"), path.join(appsDir, SLUG, "migrations", "001_t.sql"));
+    const migrated: MigratedApp = { slug: SLUG, name: SLUG, description: "", icon: "box", database: true, updatedAt: [], sync: [] };
+    await quietly(() => migratePlatform(pool, path.join(REPO, "supabase", "migrations")));
+    await quietly(() => migrateAppSchemas(pool, { apps: [migrated], appsDir }));
+    await pool`
+      insert into public.users (id, email, display_name, is_admin, password_hash)
+      values ('00000000-0000-4000-8000-000000000001', ${`a-${run}@mixos.test`}, 'A', false, 'HASH')
+    `;
+
+    process.env.DATABASE_URL = url.toString();
+    process.env.PGSSLMODE = url.searchParams.get("sslmode") ?? "disable";
+    (process.env as Record<string, string>).NODE_ENV = "production";
+    delete process.env.MIXOS_ISOLATION;
+    p = {
+      ...(await import("./app-runners")),
+      ...(await import("./remote-connector")),
+      ...(await import("@/lib/apps/route")),
+      ...(await import("@/lib/apps/route-loader")),
+      ...(await import("@/generated/app-registry")),
+      ...(await import("@/generated/registry-installs")),
+      platformSql: (await import("@/lib/db/client")).sql as unknown as Sql,
+    };
+    const base = p.appRegistry[0];
+    assert.ok(base);
+    manifest = { ...base, slug: SLUG, name: "Runner app", routes: ROUTES, database: true, connectors: [], optionalConnectors: [], connectorRequirements: [], egress: [] } as AppManifest;
+    p.appRegistry.push(manifest);
+    p.registryInstalls.push({ kind: "app", slug: SLUG } as never);
+    p.forceAppIsolation(true);
+    const bundles = path.join(work, "bundles");
+    p.useRunnerBundleRoot(bundles);
+    const { buildAppBundle } = await import("../../../scripts/build-runner-bundles");
+    const files = Object.fromEntries(ROUTES.map((r) => [r.path, path.join(FIXTURE, "api", r.path, "route.ts")]));
+    await buildAppBundle(manifest, bundles, files);
+    await pool.unsafe(`insert into app_${SLUG.replace(/-/g, "_")}.t (body) values ('first'), ('second')`).catch(async () => {
+      const { appSchemaName } = await import("@/lib/apps/app-identifiers");
+      await pool.unsafe(`insert into ${appSchemaName(SLUG)}.t (body) values ('first'), ('second')`);
+    });
+  });
+
+  after(async () => {
+    p?.forceAppIsolation(null);
+    await p?.stopAppRunners();
+    await p?.platformSql.end();
+    await pool?.end();
+    if (work) fs.rmSync(work, { recursive: true, force: true });
+    if (admin) {
+      await admin.unsafe(`drop database if exists ${database} with (force)`);
+      const { appRoleName } = await import("@/lib/apps/app-identifiers");
+      await admin.unsafe(`drop role if exists ${appRoleName(SLUG)}`).catch(() => {});
+      await admin.unsafe(`drop role if exists ${owner}`).catch(() => {});
+      await admin.end();
+    }
+  });
+
+  test("the platform loads no module of its: its routes come from their contract", async () => {
+    assert.deepEqual(p.appIsolation(SLUG), { on: true });
+    const load = await p.loadRouteModule(SLUG, "items");
+    assert.equal(load.kind, "loaded");
+    assert.deepEqual(Object.keys((load as { module: object }).module).sort(), ["GET", "POST"]);
+    assert.equal((await p.loadRouteModule(SLUG, "nowhere")).kind, "missing");
+  });
+
+  test("a route reads its own table, as its own role, and its output schema strips what it doesn't declare", async () => {
+    const res = await call("items", "items");
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.items.map((i: { body: string }) => i.body), ["first", "second"]);
+    assert.equal(body.extra, undefined);
+  });
+
+  test("a write goes through its schema, its table and its output", async () => {
+    const res = await call("items", "items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: "third" }) });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).body, "third");
+    const bad = await call("items", "items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: "" }) });
+    assert.equal(bad.status, 400);
+  });
+
+  test("a path param and a query string are coerced by the route's own schema, in the runner", async () => {
+    const one = await call("items/[id]", "items/1", {}, {}, { id: "1" });
+    assert.equal(one.status, 200);
+    assert.equal((await one.json()).idType, "number");
+    assert.equal((await call("items/[id]", "items/99", {}, {}, { id: "99" })).status, 404);
+    const echo = await (await call("echo", "echo?n=7&flag=true")).json();
+    assert.equal(echo.n, 7);
+    assert.equal(echo.flag, true);
+    assert.equal(echo.env, 0, "the runner's process has no environment");
+    assert.equal((await call("echo", "echo?n=seven")).status, 400);
+  });
+
+  test("a raw route's Response comes back, without a cookie it tried to set", async () => {
+    const res = await call("raw", "raw");
+    assert.equal(await res.text(), "hello");
+    assert.equal(res.headers.get("x-app"), "1");
+    assert.equal(res.headers.get("set-cookie"), null);
+  });
+
+  test("a role the route declares is checked by the platform, from its contract, before the runner", async () => {
+    const user = (roles: string[]) => ({ id: "00000000-0000-4000-8000-000000000001", email: "a@mixos.test", displayName: "A", isAdmin: false, roles, hasRole: (w: string[]) => w.some((r) => roles.includes(r)) });
+    assert.equal((await call("role", "role", {}, { user: user([]), auth: "session" })).status, 403);
+    const ok = await call("role", "role", {}, { user: user(["approver"]), auth: "session" });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).who, "a@mixos.test");
+  });
+
+  test("the schema and the read-only flag are the platform's: a runner can't name another schema or write in a read-only run", async () => {
+    const wire = (table: string, action: string, rows: object[] = []) => ({
+      table, action, columns: action === "select" ? "*" : null, count: false, head: false, filters: [], order: [],
+      limit: null, offset: null, rows, written: rows.length ? Object.keys(rows[0]!) : [], onConflict: null, ignoreDuplicates: false, cardinality: "many",
+    });
+    const scope = (readOnly: boolean) => ({ runId: "r", subject: SLUG, userId: null, readOnly, data: { db: {} } });
+    const elsewhere = (await p.appRunnerCall({ run: scope(false), op: "db.run", args: wire("users", "select") })) as { error: { code: string } };
+    assert.equal(elsewhere.error.code, "42P01", "public.users isn't reachable as `users`");
+    const dotted = (await p.appRunnerCall({ run: scope(false), op: "db.run", args: wire("public.users", "select") })) as { error: { code: string } };
+    assert.ok(dotted.error, "a qualified name is refused");
+    const write = (await p.appRunnerCall({ run: scope(true), op: "db.run", args: wire("t", "insert", [{ body: "x" }]) })) as { error: { code: string } };
+    assert.equal(write.error.code, "25006", "a read-only run can't write");
+    await assert.rejects(p.appRunnerCall({ run: scope(false), op: "sql.raw", args: {} }), /may not ask for sql\.raw/);
+    await assert.rejects(p.appRunnerCall({ run: { ...scope(false), data: undefined }, op: "db.run", args: {} }), /isn't inside an app's run/);
+  });
+});

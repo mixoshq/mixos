@@ -38,7 +38,26 @@ const ERROR_FIELDS = [
   "subject",
   "connectorName",
   "upstreamRequestId",
+  "hint",
 ];
+
+/**
+ * An error's `details`: a DbError's string, or an AppError's issues, each a
+ * path and a message. Anything else is left out.
+ * @param {unknown} v
+ */
+function errorDetails(v) {
+  if (typeof v === "string") return v.slice(0, 4000);
+  if (!Array.isArray(v)) return undefined;
+  const issues = [];
+  for (const item of v.slice(0, 100)) {
+    const i = /** @type {Record<string, unknown>} */ (item ?? {});
+    if (typeof i.path === "string" && typeof i.message === "string") {
+      issues.push({ path: i.path.slice(0, 400), message: i.message.slice(0, 1000) });
+    }
+  }
+  return issues;
+}
 
 export class FrameError extends Error {
   /** @param {string} message */
@@ -60,6 +79,8 @@ function errorFields(err) {
     const v = e[k];
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = v;
   }
+  const details = errorDetails(e.details);
+  if (details !== undefined) out.details = details;
   return out;
 }
 
@@ -110,6 +131,8 @@ function reviver(_key, value) {
           /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (err))[k] = x;
         }
       }
+      const details = errorDetails(f.details);
+      if (details !== undefined) /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (err)).details = details;
       return err;
     }
     default:

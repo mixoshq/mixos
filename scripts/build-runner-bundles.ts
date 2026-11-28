@@ -28,10 +28,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { build, type Plugin } from "esbuild";
 import type { ConnectorManifest } from "../src/lib/connectors/types";
+import type { AppManifest } from "../src/lib/apps/types";
 
 const ROOT = path.resolve(__dirname, "..");
 export const BUNDLE_ROOT = path.join(ROOT, "runner-bundles");
 const HOST = path.join(ROOT, "src/lib/runners/connector-host.ts");
+const APP_HOST = path.join(ROOT, "src/lib/runners/app-host.ts");
+const APP_ROUTE_RUNTIME = path.join(ROOT, "src/lib/runners/app-route-runtime.ts");
 const HTTP_CONNECTOR = path.join(ROOT, "src/lib/connectors/http-connector.ts");
 
 const UNAVAILABLE = (what: string) => `
@@ -64,6 +67,74 @@ function runnerStubs(manifest: ConnectorManifest & { name: string }): Plugin {
       }));
     },
   };
+}
+
+/**
+ * A Registry app's bundle: its own code, the app host, and the platform's
+ * pure modules. The route pipeline, the database client, Next's server
+ * modules and callAppRoute are stubs: none of them runs in a runner.
+ */
+function appStubs(): Plugin {
+  return {
+    name: "mixos-app-runner-stubs",
+    setup(b) {
+      b.onResolve({ filter: /^@\/lib\/apps\/route$/ }, () => ({ path: APP_ROUTE_RUNTIME }));
+      b.onResolve({ filter: /^@\/lib\/db\// }, (args) =>
+        args.path === "@/lib/db/query" ? undefined : { path: args.path, namespace: "mixos-runner-unavailable" },
+      );
+      b.onResolve({ filter: /^@\/lib\/apps\/call$/ }, (args) => ({ path: args.path, namespace: "mixos-runner-unavailable" }));
+      b.onResolve({ filter: /^next(\/.*)?$/ }, (args) => ({ path: args.path, namespace: "mixos-runner-unavailable" }));
+      b.onResolve({ filter: /^@\/lib\/connectors\/config$/ }, (args) => ({ path: args.path, namespace: "mixos-runner-unavailable" }));
+      b.onLoad({ filter: /.*/, namespace: "mixos-runner-unavailable" }, (args) => ({
+        contents: UNAVAILABLE(`${args.path}`),
+        loader: "js",
+      }));
+    },
+  };
+}
+
+/** A Registry app's route files, by the path its contract gives them. */
+export function appRouteFiles(manifest: AppManifest, appsDir: string = path.join(ROOT, "apps")): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const route of manifest.routes ?? []) {
+    files[route.path] = path.join(appsDir, manifest.slug, "api", route.path, "route.ts");
+  }
+  return files;
+}
+
+/** Build one Registry app's bundle into `outRoot/apps/<slug>/bundle.mjs`. */
+export async function buildAppBundle(
+  manifest: AppManifest,
+  outRoot: string = BUNDLE_ROOT,
+  routeFiles: Record<string, string> = appRouteFiles(manifest),
+): Promise<string> {
+  const outfile = path.join(outRoot, "apps", manifest.slug, "bundle.mjs");
+  const entries = Object.entries(routeFiles);
+  await build({
+    stdin: {
+      contents:
+        entries.map(([, file], i) => `import * as r${i} from ${JSON.stringify(file)};`).join("\n") +
+        `\nimport { serveApp } from ${JSON.stringify(APP_HOST)};\n` +
+        `export const run = serveApp({ manifest: ${JSON.stringify(manifest)}, routes: { ` +
+        entries.map(([key], i) => `${JSON.stringify(key)}: r${i}`).join(", ") +
+        ` } });\n`,
+      resolveDir: ROOT,
+      sourcefile: `runner-entry-app-${manifest.slug}.ts`,
+      loader: "ts",
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    outfile,
+    tsconfig: path.join(ROOT, "tsconfig.json"),
+    plugins: [appStubs()],
+    define: { "process.env.NODE_ENV": '"production"' },
+    banner: { js: 'import { createRequire as __mixosRequire } from "node:module";\nconst require = __mixosRequire(import.meta.url);' },
+    legalComments: "none",
+    logLevel: "silent",
+  });
+  return outfile;
 }
 
 /** Build one connector's bundle into `outRoot/connectors/<name>/bundle.mjs`. */
@@ -114,11 +185,25 @@ async function main() {
       failed.push(`  - ${manifest.name}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
     }
   }
+  const { registryInstalls } = await import("../src/generated/registry-installs");
+  const { appRegistry } = await import("../src/generated/app-registry");
+  fs.rmSync(path.join(BUNDLE_ROOT, "apps"), { recursive: true, force: true });
+  let apps = 0;
+  for (const install of registryInstalls.filter((i) => i.kind === "app")) {
+    const manifest = appRegistry.find((a) => a.slug === install.slug);
+    if (!manifest) continue;
+    try {
+      await buildAppBundle(manifest);
+      apps++;
+    } catch (error) {
+      failed.push(`  - app ${install.slug}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+    }
+  }
   if (failed.length > 0) {
-    console.error(`Runner bundles: ${failed.length} connector(s) couldn't be bundled, and wouldn't run isolated:\n${failed.join("\n")}`);
+    console.error(`Runner bundles: ${failed.length} couldn't be bundled, and wouldn't run isolated:\n${failed.join("\n")}`);
     process.exit(1);
   }
-  console.log(`Runner bundles: ${connectorRegistry.length} connector bundle(s) in runner-bundles/connectors/.`);
+  console.log(`Runner bundles: ${connectorRegistry.length} connector bundle(s) and ${apps} Registry app bundle(s) in runner-bundles/.`);
 }
 
 if (require.main === module) void main();

@@ -299,3 +299,29 @@ Where it departs from the design above, and why:
   The design had hoped for none. These are what crossing a process boundary
   costs, and no connector in this repository breaks any of them.
 
+### Step 3a: the app runner, and routes (in review)
+
+Built, and off: Registry apps run in runners once routes, jobs, syncs,
+services, MCP tools, search, hooks, pages and widgets all do
+(`APP_ISOLATION_READY`). What a survey of the code found, and what it changes
+from the design above:
+
+- **"Client pages only" isn't enough.** Next renders a `"use client"` page to
+  HTML in the server process too, and a widget's `React.lazy` the same way.
+  For decision 1 to keep a Registry app's code out of the server, its pages
+  and widgets must load in the browser only, with no server render (3c). The
+  cost is a first paint without the page's HTML, its public `/p/` pages
+  included.
+- **The platform builds the run's context and keeps it.** The runner gets a
+  stand-in whose every member is a call decided against it. So the checks
+  stay where they were, and none is written twice.
+- **A database call crosses as the builder's state**, not as SQL. One awaited
+  call can be up to three statements and a transaction. So the query builder
+  takes an executor: the runner's sends the state, and the platform's compiles
+  and runs it (`runQueryWire`).
+- **`defineRoute` and the input's coercion** moved into
+  `src/lib/apps/route-define.ts` and `route-input.ts`, which `route.ts`
+  re-exports, so a runner bundle carries them without the pipeline.
+- **The build runs app code** (the registry generator imports `route.ts` and
+  `widgets.ts`). It's a known limit, outside the runners.
+

@@ -45,6 +45,11 @@ export interface RunScope {
   userId: string | null;
   /** An MCP tool or a search handler: the calls inside it may not write. */
   readOnly: boolean;
+  /**
+   * The platform's own state for the run, handed back with each call it
+   * makes: an app run's context, which decides them. Never sent to the runner.
+   */
+  data?: unknown;
 }
 
 /** A call a runner made, for the platform to decide. */
@@ -250,7 +255,13 @@ export class RunnerConnection {
     live.inFlight++;
     try {
       const value = await this.opts.onCall({
-        run: { runId: live.runId, subject: live.subject, userId: live.userId, readOnly: live.readOnly },
+        run: {
+          runId: live.runId,
+          subject: live.subject,
+          userId: live.userId,
+          readOnly: live.readOnly,
+          ...(live.data !== undefined ? { data: live.data } : {}),
+        },
         op,
         args,
       });
