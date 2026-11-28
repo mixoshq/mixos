@@ -359,3 +359,16 @@ details:
   - `callAppRoute` is for server pages, which a Registry app doesn't have on
     this tier.
 
+### Step 4: the escape suite on the isolated tier (in review)
+
+- **The hostile app** is the fixture's probe route (step 3c).
+- **The hostile connector** is new (`tests/fixtures/runners/hostile-connector/`).
+  It runs in its runner beside another connector's bundle and reaches only
+  its own credential.
+- **A new catalogue case, `connector-undeclared-host`.** It is refused at
+  runtime on the isolated tier. In process it is a known limit, pinned by
+  `tests/escapes/connector-hosts.test.ts`, and the list of known limits the
+  catalogue test holds grows by one.
+- **With this, the 5b/7b plan is built.** What's left is Item 10's MixOS half,
+  which waits on mixos.org.
+

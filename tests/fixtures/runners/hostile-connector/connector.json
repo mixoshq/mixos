@@ -1,0 +1,9 @@
+{
+  "displayName": "Hostile Connector",
+  "version": "1.0.0",
+  "description": "A connector written to get out of its runner, for src/lib/runners/hostile-connector.test.ts.",
+  "credentialFields": [{ "key": "apiKey", "label": "API Key", "type": "password" }],
+  "auth": { "strategy": "apiKey", "in": "header", "name": "X-Api-Key", "credentialKeys": ["apiKey"] },
+  "http": { "baseUrl": "https://api.example.com" },
+  "telemetry": [{ "method": "probe", "operation": "GET /probe", "description": "Tries every way out" }]
+}
