@@ -59,7 +59,7 @@ just pulled.
   can reach beside what it did, and its history. `tests/escapes/catalogue.ts`
   lists every known escape with its outcome and test, and a test keeps it, the
   labels and the threat model in step. See
-  [`docs/security-architecture.md` §3.7](docs/security-architecture.md#37-labels-the-reach-page-and-the-escape-suite).
+  [`docs/security-architecture.md` §3.7](docs/security-architecture.md#37-labels-the-reach-tab-and-the-escape-suite).
 
 - **Approve what an app asks for, not just the app.** Activating an app
   approves its capabilities (hosts, connectors and writes, services, tools,

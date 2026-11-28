@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LABELS, appLabels } from "./labels";
+import { LABELS, appLabels, manifestLabels } from "./labels";
 import type { AppManifest } from "./types";
 
 const ids = (app: Parameters<typeof appLabels>[0], tier?: Parameters<typeof appLabels>[1]) =>
@@ -59,4 +59,25 @@ test("every label says what makes it true", () => {
   for (const l of Object.values(LABELS)) {
     assert.ok(l.definition.length > 20 && l.enforcement.length > 20, l.id);
   }
+});
+
+test("the labels a manifest earns leave out where its code runs, which every app has one of", () => {
+  const earned = (app: Parameters<typeof manifestLabels>[0]) => manifestLabels(app).map((l) => l.id);
+  assert.deepEqual(earned({ slug: "notes", egress: [], connectorRequirements: [], consumes: [], listensTo: [], routes: [route(["session"])] }), [
+    "stays-here",
+    "read-only",
+    "own-data",
+    "no-public-routes",
+  ]);
+  // An app that keeps to none of them earns none.
+  assert.deepEqual(
+    earned({
+      slug: "deals",
+      egress: ["api.example.com"],
+      connectorRequirements: [{ name: "crm", optional: false, access: "write", version: "1.0.0" }],
+      consumes: [{ app: "files", service: "list" }],
+      routes: [route(["public"])],
+    }),
+    [],
+  );
 });

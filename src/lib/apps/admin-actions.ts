@@ -11,6 +11,7 @@ import { requireReadOnlySession } from "@/lib/auth/session";
 import { requireAdmin, setAppActive } from "@/lib/apps/access";
 import { recordAppReview, type AppTrust } from "@/lib/apps/app-review";
 import { acknowledgeAnomalies, getObservedActivity, type ObservedActivity } from "@/lib/apps/detection";
+import { getAppReachDetails, type AppReachDetails } from "@/lib/apps/app-reach";
 import { approveCapabilities, setCapabilityDenied } from "@/lib/apps/capability-approvals";
 import type { CapabilityKind } from "@/lib/apps/capabilities";
 import {
@@ -186,6 +187,15 @@ export async function getObservedActivityAction(slug: string): Promise<ObservedA
     throw new Error("App not found in registry");
   }
   return getObservedActivity(slug);
+}
+
+/** What the Reach tab in an app's details reads when it opens (./app-reach.ts). Admins only. */
+export async function getAppReachAction(slug: string): Promise<AppReachDetails> {
+  const session = await requireReadOnlySession();
+  await requireAdmin(session);
+  const app = appRegistry.find((a) => a.slug === slug);
+  if (!app) throw new Error("App not found in registry");
+  return getAppReachDetails(app);
 }
 
 export async function setAppActiveAction(

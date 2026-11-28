@@ -15,8 +15,8 @@ everything the server can.
 Where apps and connectors run isolated, a Registry app and every connector
 run in a process of their own instead. Each has no network, no secrets, no
 database login, and only what the platform hands it. That is the Docker
-image, on Render, Railway or Compose, unless `MIXOS_ISOLATION=off`. Each app's
-Reach page and Admin > Connectors say which a host does. On Vercel and a
+image, on Render, Railway or Compose, unless `MIXOS_ISOLATION=off`. The Reach
+tab in each app's details, and Admin > Connectors, say which a host does. On Vercel and a
 development server, everything runs in the server.
 
 An app or a connector from mixos.org is someone else's code. MixOS checks that

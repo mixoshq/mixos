@@ -4,6 +4,7 @@
 
 "use client";
 
+import type { DialogTab } from "./app-dialog-tabs";
 import { useState, useTransition } from "react";
 import { AlertCircle } from "lucide-react";
 import type { AppManifest } from "@/lib/apps/types";
@@ -13,7 +14,7 @@ import { describeAnomaly, type Anomaly } from "@/lib/apps/anomaly";
 import { acknowledgeAnomaliesAction, approveCapabilitiesAction } from "@/lib/apps/admin-actions";
 import type { CapabilityStatus } from "@/lib/apps/capability-approvals";
 import { describeCapability } from "@/lib/apps/capabilities";
-import { appLabels } from "@/lib/apps/labels";
+import { manifestLabels } from "@/lib/apps/labels";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import AppReviewDialog from "./app-review-dialog";
 import LucideIcon from "@/components/lucide-icon";
@@ -85,6 +86,8 @@ interface AppTileProps {
    * removes anything. Offered from the Details dialog's footer, not the tile.
    */
   onRemove: () => void;
+  /** Open its details on this tab as the page loads: a link named it (/admin/apps?app=<slug>&tab=...). */
+  openTab?: DialogTab | null;
 }
 
 /**
@@ -118,6 +121,7 @@ export default function AppTile({
   anomalies = [],
   capabilities = null,
   onRemove,
+  openTab = null,
 }: AppTileProps) {
   const [approving, startApprove] = useTransition();
   const asksMore = (capabilities?.added.length ?? 0) > 0;
@@ -125,7 +129,7 @@ export default function AppTile({
   /** Deactivate from the strip asks once before it switches everything off. */
   const [confirmingStop, setConfirmingStop] = useState(false);
   const unusual = anomalies.length > 0;
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(openTab !== null);
   const [reviewOpen, setReviewOpen] = useState(false);
   /** A Registry app nobody here has reviewed the code of: Review comes before Activate. */
   const needsReview = trust !== null && !trust.reviewed;
@@ -199,8 +203,8 @@ export default function AppTile({
     zero is exactly what this list then hides.
   */
   const pills: string[] = [];
-  /** Labels from what is enforced, less the host's tier, the same for every app here. */
-  const labels = appLabels(app).filter((l) => l.id !== "in-process" && l.id !== "isolated");
+  /** Labels from what is enforced, less where its code runs, which every app has one of. */
+  const labels = manifestLabels(app);
   if (app.global) pills.push("Anyone");
   else if (grants > 0) pills.push(formatCount(grants, "granted user"));
   if (app.pageCount > 0) pills.push(formatCount(app.pageCount, "page"));
@@ -289,8 +293,8 @@ export default function AppTile({
             </StatusPill>
           ))}
           {/* Labels from what is enforced (lib/apps/labels.ts), each with its
-              definition. The host's tier is on the app's Reach page, since it
-              is the same for every app here. */}
+              definition. Where its code runs is in the Reach tab of its
+              details, and how each label is made true is on docs.mixos.org. */}
           {labels.map((l) => (
               <InfoTooltip key={l.id} tip={l.definition}>
                 <StatusPill tone="neutral">{l.label}</StatusPill>
@@ -541,6 +545,7 @@ export default function AppTile({
         isActive={isActive}
         grantCount={grants}
         onGrantCount={(count) => setLiveGrants({ from: grantCount, count })}
+        initialTab={openTab ?? undefined}
         open={detailsOpen}
         onClose={() => setDetailsOpen(false)}
         // The Remove dialog replaces this one rather than stacking on it: two
