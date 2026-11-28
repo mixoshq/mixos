@@ -499,6 +499,22 @@ describe("the Access tab's server actions", { skip }, () => {
     assert.equal(await count("apps", `slug = '${CRM_APP}' and is_active`), 1);
   });
 
+  test("a grant of a switched-off app is counted, so the App Manager can say so", async () => {
+    await sql`insert into public.user_app_grants (user_id, app_slug, granted_by, role_only) values (${ids.carol}, ${OPTIONAL_APP}, ${ids.admin}, false)`;
+    try {
+      // Switched on, it is held, and nothing is switched off.
+      assert.equal(await p.access.getUserSwitchedOffGrantCount(ids.carol), 0);
+      assert.ok((await p.access.getUserGrantedSlugs(ids.carol)).includes(OPTIONAL_APP));
+      // Switched off, it isn't held, and it is counted.
+      await sql`update public.apps set is_active = false where slug = ${OPTIONAL_APP}`;
+      assert.equal(await p.access.getUserSwitchedOffGrantCount(ids.carol), 1);
+      assert.ok(!(await p.access.getUserGrantedSlugs(ids.carol)).includes(OPTIONAL_APP));
+    } finally {
+      await sql`update public.apps set is_active = true where slug = ${OPTIONAL_APP}`;
+      await sql`delete from public.user_app_grants where user_id = ${ids.carol} and app_slug = ${OPTIONAL_APP}`;
+    }
+  });
+
   test("an admin page gets the admin, and anyone else nothing, from the database", async () => {
     assert.equal((await p.access.adminForPage({ user: { id: ids.admin } }))?.id, ids.admin);
     assert.equal(await p.access.adminForPage({ user: { id: ids.alice } }), null);

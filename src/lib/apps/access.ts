@@ -448,6 +448,18 @@ export async function getUserGrantedSlugs(userId: string): Promise<string[]> {
 }
 
 /**
+ * How many apps an admin granted the user that are switched off: grants they
+ * hold and can't use, which the App Manager names rather than saying nothing
+ * was granted. Explicit grants of apps in this build only: a global app that
+ * is off was never handed to anyone in particular.
+ */
+export async function getUserSwitchedOffGrantCount(userId: string): Promise<number> {
+  const inBuild = [...(await grantedSlugs(userId))].filter((slug) => appRegistry.some((a) => a.slug === slug));
+  const active = new Set(await filterActiveApps(inBuild));
+  return inBuild.filter((slug) => !active.has(slug)).length;
+}
+
+/**
  * Whether the user holds the app: it is active, and global or granted to them.
  *
  * A grant is a `user_app_grants` row that ./grant-rule.ts says is one. A row
