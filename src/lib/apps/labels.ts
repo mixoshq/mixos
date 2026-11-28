@@ -83,7 +83,7 @@ export const LABELS: Record<LabelId, LabelDefinition> = {
  * How app isolation works, for an admin: what each label promises and what
  * makes it true. Linked from the Reach tab, under its labels.
  */
-export const APP_ISOLATION_DOCS = "https://docs.mixos.org/security/app-isolation";
+export const APP_ISOLATION_DOCS = "https://mixos.org/docs/security/isolation";
 
 /**
  * How an app's code runs. A local app's always runs in the server process: it

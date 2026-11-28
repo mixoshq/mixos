@@ -294,7 +294,7 @@ export default function AppTile({
           ))}
           {/* Labels from what is enforced (lib/apps/labels.ts), each with its
               definition. Where its code runs is in the Reach tab of its
-              details, and how each label is made true is on docs.mixos.org. */}
+              details, and how each label is made true is in mixos.org's docs. */}
           {labels.map((l) => (
               <InfoTooltip key={l.id} tip={l.definition}>
                 <StatusPill tone="neutral">{l.label}</StatusPill>

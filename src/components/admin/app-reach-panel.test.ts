@@ -282,7 +282,7 @@ test("a label is its name and meaning, with how isolation works one link away; a
   assert.match(text(html), /Labels Read-only No connector entry asks to change data/);
   assert.match(
     html,
-    /<a href="https:\/\/docs\.mixos\.org\/security\/app-isolation" target="_blank" rel="noopener noreferrer"[^>]*>Learn how app isolation works/,
+    /<a href="https:\/\/mixos\.org\/docs\/security\/isolation" target="_blank" rel="noopener noreferrer"[^>]*>Learn how app isolation works/,
   );
   assert.match(html, /<details class="group mt-2"><summary[^>]*>.*?Calls by method<\/summary>.*?listDeals/);
   assert.doesNotMatch(html, /<details[^>]* open/);
