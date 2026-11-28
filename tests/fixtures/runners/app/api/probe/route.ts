@@ -34,7 +34,8 @@ export const GET = defineRoute({
         (ctx.manifest as unknown as Record<string, unknown>).egress = ["evil.example.com"];
       }),
       userWrite: attempt(() => {
-        (ctx.user as unknown as Record<string, unknown> | null) && ((ctx.user as unknown as Record<string, unknown>).email = "x");
+        const user = ctx.user as unknown as Record<string, unknown> | null;
+        if (user) user.email = "x";
       }),
       functionReachesProcess: viaFunction,
       envKeys: String(Object.keys(proc.env).length),
