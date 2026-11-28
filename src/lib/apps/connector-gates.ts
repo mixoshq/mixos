@@ -120,7 +120,28 @@ export async function getMissingTenantConfigConnectors(
   // `app.connectors` only, never `optionalConnectors`: refusing an app because
   // an optional connector is unconfigured is precisely what makes it not
   // optional. The sub-component that needs it degrades instead.
-  //
+  return unreadyConnectors(appSlug, app.connectors, app.connectorRequirements, forDisplay);
+}
+
+/**
+ * The optional connectors an app declares that are not ready to serve it, by
+ * the same rule as the required ones. For a page to show (the Reach tab): an
+ * optional connector gates nothing, so this never refuses, and what can't be
+ * read is shown as in `forDisplay`.
+ */
+export async function getUnreadyOptionalConnectors(appSlug: string): Promise<MissingConnector[]> {
+  const app = appRegistry.find((a) => a.slug === appSlug);
+  if (!app || app.optionalConnectors.length === 0) return [];
+  return unreadyConnectors(appSlug, app.optionalConnectors, app.connectorRequirements, true);
+}
+
+/** Which of `names`, connectors the app declares, can't serve it, and why. */
+async function unreadyConnectors(
+  appSlug: string,
+  names: readonly string[],
+  requirements: readonly ConnectorRequirement[],
+  forDisplay: boolean,
+): Promise<MissingConnector[]> {
   // The switch is read once for all of them. When it can't be read, the gate
   // throws: one that can't tell whether a connector is off must not pass it on
   // the guess that it is on. A page that only shows the answer is drawn from
@@ -128,7 +149,7 @@ export async function getMissingTenantConfigConnectors(
   // or grant it offers reads the switch again, and fails rather than pass.
   let disabled: ReadonlySet<string>;
   try {
-    disabled = new Set((await getDisabledConnectors(app.connectors)).keys());
+    disabled = new Set((await getDisabledConnectors([...names])).keys());
   } catch (err) {
     if (!forDisplay) throw err;
     console.error(
@@ -141,8 +162,8 @@ export async function getMissingTenantConfigConnectors(
   // the same way: a gate that can't tell refuses, and a page that only shows
   // the answer shows the connector as read-only. An app that only reads asks
   // nothing of it, so nothing is read.
-  const writers = app.connectorRequirements
-    .filter((r) => !r.optional && r.access === "write")
+  const writers = requirements
+    .filter((r) => names.includes(r.name) && r.access === "write")
     .map((r) => r.name);
   let writable: ReadonlySet<string> = new Set();
   try {
@@ -171,8 +192,8 @@ export async function getMissingTenantConfigConnectors(
     own = null;
   }
   const checks = await Promise.all(
-    app.connectors.map(async (name): Promise<MissingConnector | null> => {
-      const need = app.connectorRequirements.find((r) => r.name === name);
+    names.map(async (name): Promise<MissingConnector | null> => {
+      const need = requirements.find((r) => r.name === name);
       const state = await connectorBlock(name, disabled, writable, need, own);
       if (state === null) return null;
       const meta = connectorRegistry.find((c) => c.name === name);

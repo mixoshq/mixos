@@ -52,13 +52,14 @@ just pulled.
   the index the prune reads. See
   [`docs/hosting/install.md`](docs/hosting/install.md#step-4-set-the-environment).
 
-- **Labels you can check, a Reach page, and an escape catalogue.** Apps carry
+- **Labels you can check, a Reach tab, and an escape catalogue.** Apps carry
   labels computed from what is enforced (Stays on this instance, Read-only,
-  Its own data only, No public routes, Runs in the server process), each with
-  its definition. Admin > Apps > an app > Reach opens a page with everything it
-  can reach beside what it did, and its history. `tests/escapes/catalogue.ts`
-  lists every known escape with its outcome and test, and a test keeps it, the
-  labels and the threat model in step. See
+  Its own data only, No public routes), each with its definition, and say
+  where their code runs. The Reach tab in an app's details on Admin > Apps
+  shows everything it can reach beside what it did, what needs an admin's
+  attention, and its history; `/admin/apps?app=<slug>&tab=reach` opens it.
+  `tests/escapes/catalogue.ts` lists every known escape with its outcome and
+  test, and a test keeps it, the labels and the threat model in step. See
   [`docs/security-architecture.md` §3.7](docs/security-architecture.md#37-labels-the-reach-tab-and-the-escape-suite).
 
 - **Approve what an app asks for, not just the app.** Activating an app

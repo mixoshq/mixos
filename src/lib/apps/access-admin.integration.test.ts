@@ -81,6 +81,7 @@ const VAULT = `vault-${run}`;
 const CRM_APP = `crmapp-${run}`;
 const DRIVE_APP = `driveapp-${run}`;
 const OPEN_APP = `openapp-${run}`;
+const OPTIONAL_APP = `optionalapp-${run}`;
 const KEYED_APP = `keyedapp-${run}`;
 const GHOST_APP = `ghostapp-${run}`;
 
@@ -209,6 +210,7 @@ const APPS: AppManifest[] = [
   manifest(OPEN_APP, "Open App", { connectors: [OPEN] }),
   manifest(KEYED_APP, "Keyed App", { connectors: [KEYED] }),
   manifest(GHOST_APP, "Ghost App", { connectors: [`ghost-${run}`] }),
+  manifest(OPTIONAL_APP, "Optional App", { optionalConnectors: [OPEN, `ghost-${run}`] }),
 ];
 
 const template = (name: string) =>
@@ -495,6 +497,16 @@ describe("the Access tab's server actions", { skip }, () => {
     assert.deepEqual(await p.grants.grantAppAccess(CRM_APP, ids.alice), { ok: true, changed: true });
     await p.adminActions.setAppActiveAction(CRM_APP, true);
     assert.equal(await count("apps", `slug = '${CRM_APP}' and is_active`), 1);
+  });
+
+  test("an optional connector that isn't ready is reported for display, and gates nothing", async () => {
+    signIn("admin");
+    // The public one needs nothing; the one that isn't installed can't serve it.
+    assert.deepEqual(await p.gates.getUnreadyOptionalConnectors(OPTIONAL_APP), [
+      { name: `ghost-${run}`, displayName: `ghost-${run}`, state: "unconfigured" },
+    ]);
+    assert.deepEqual(await p.gates.getMissingTenantConfigConnectors(OPTIONAL_APP), []);
+    assert.deepEqual(await p.gates.getUnreadyOptionalConnectors(CRM_APP), []);
   });
 
   test("a user-scoped connector needs only its client credentials; a public one, nothing", async () => {
