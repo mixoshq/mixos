@@ -59,9 +59,14 @@ export function useRunnerBundleRoot(dir: string | null): void {
   bundleRoot = dir;
 }
 
-/** Where a connector's runner bundle is: built by scripts/build-runner-bundles.ts. */
+/** Where runner bundles are: built by scripts/build-runner-bundles.ts. */
+export function runnerBundleRoot(): string {
+  return bundleRoot ?? path.join(process.cwd(), "runner-bundles");
+}
+
+/** Where a connector's runner bundle is. */
 export function connectorBundlePath(name: string): string {
-  return path.join(bundleRoot ?? path.join(process.cwd(), "runner-bundles"), "connectors", name, "bundle.mjs");
+  return path.join(runnerBundleRoot(), "connectors", name, "bundle.mjs");
 }
 
 /** How long one connector call may take in its runner, retries included. */

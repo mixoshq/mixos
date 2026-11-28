@@ -738,15 +738,22 @@ function blankState(
  * Filters, modifiers and the result. Awaitable: the query runs when it is
  * first awaited, once, however many times it is awaited after that.
  */
+/**
+ * Runs a built query. In process, `execute` on the platform's connection. In a
+ * Registry app's runner, a call to the platform, which runs it as the app's
+ * role (runQueryWire below): the runner has no database.
+ */
+export type QueryExecutor = (state: QueryState) => Promise<DbResponse<Row>>;
+
 export class FilterQuery<T> implements PromiseLike<DbResponse<T>> {
-  readonly #sql: Sql;
+  readonly #exec: QueryExecutor;
   readonly #state: QueryState;
   /** A builder error, held until the query is awaited, as PostgREST would. */
   #invalid: QueryError | null;
   #result: Promise<DbResponse<T>> | null = null;
 
-  constructor(sql: Sql, state: QueryState, invalid: QueryError | null = null) {
-    this.#sql = sql;
+  constructor(exec: QueryExecutor, state: QueryState, invalid: QueryError | null = null) {
+    this.#exec = exec;
     this.#state = state;
     this.#invalid = invalid;
   }
@@ -856,7 +863,7 @@ export class FilterQuery<T> implements PromiseLike<DbResponse<T>> {
     this.#result ??= (
       this.#invalid
         ? Promise.resolve(failure(toDbError(this.#invalid)))
-        : execute(this.#sql, this.#state)
+        : this.#exec(this.#state)
     ) as Promise<DbResponse<T>>;
     return this.#result.then(onfulfilled, onrejected);
   }
@@ -864,13 +871,15 @@ export class FilterQuery<T> implements PromiseLike<DbResponse<T>> {
 
 /** The verbs for one table. Each returns a {@link FilterQuery}. */
 export class TableQuery {
-  readonly #sql: Sql;
+  readonly #exec: QueryExecutor;
   readonly #schema: string;
   readonly #table: string;
   readonly #as: Binding | null;
 
-  constructor(sql: Sql, schema: string, table: string, as: Binding | null = null) {
-    this.#sql = sql;
+  /** `exec` in place of `sql`: a runner's, which sends the query to the platform. */
+  constructor(sql: Sql | null, schema: string, table: string, as: Binding | null = null, exec?: QueryExecutor) {
+    if (!exec && !sql) throw new Error("A table query needs a connection or an executor.");
+    this.#exec = exec ?? ((state) => execute(sql!, state));
     this.#schema = schema;
     this.#table = table;
     this.#as = as;
@@ -880,9 +889,9 @@ export class TableQuery {
     const state = blankState(this.#as, this.#schema, this.#table, action);
     try {
       build(state);
-      return new FilterQuery<T>(this.#sql, state);
+      return new FilterQuery<T>(this.#exec, state);
     } catch (err) {
-      if (err instanceof QueryError) return new FilterQuery<T>(this.#sql, state, err);
+      if (err instanceof QueryError) return new FilterQuery<T>(this.#exec, state, err);
       throw err;
     }
   }
@@ -980,3 +989,93 @@ export class DbClient {
     return new TableQuery(this.#sql, this.#schema, table, this.#as);
   }
 }
+
+// ── A query sent as data, from a Registry app's runner (Item 5b) ────────────
+
+/** A query's state as a runner sends it: everything but where and as whom it runs. */
+export type QueryWire = Omit<QueryState, "as" | "schema">;
+
+/** The state a runner sends, without the platform's part. */
+export function queryWire(state: QueryState): QueryWire {
+  const { as: _as, schema: _schema, ...wire } = state;
+  void _as;
+  void _schema;
+  return wire;
+}
+
+const ACTIONS = new Set<Action>(["select", "insert", "upsert", "update", "delete"]);
+const OPERATORS = new Set<Operator>(["eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike", "in", "is"]);
+const CARDINALITIES = new Set<QueryState["cardinality"]>(["many", "one", "maybe-one"]);
+
+function plainObject(v: unknown): v is Record<string, unknown> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+function count(v: unknown): number | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw new QueryError("A limit or offset is a whole number.");
+  return v;
+}
+
+/**
+ * Check a runner's query state, which is the app's code, field by field.
+ * Throws QueryError for one that isn't a query the builder could have made.
+ */
+function stateFromWire(wire: unknown, binding: Binding): QueryState {
+  if (!plainObject(wire)) throw new QueryError("A query is an object.");
+  const w = wire as Record<string, unknown>;
+  const strings = (v: unknown, what: string): string[] => {
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new QueryError(`${what} is a list of names.`);
+    return v as string[];
+  };
+  if (typeof w.table !== "string") throw new QueryError("A query names its table.");
+  if (!ACTIONS.has(w.action as Action)) throw new QueryError("A query's action is select, insert, upsert, update or delete.");
+  if (w.columns !== null && typeof w.columns !== "string") throw new QueryError("A query's columns are a string.");
+  if (!Array.isArray(w.filters)) throw new QueryError("A query's filters are a list.");
+  const filters = w.filters.map((f) => {
+    if (!plainObject(f) || typeof f.column !== "string" || !OPERATORS.has(f.op as Operator)) throw new QueryError("A filter is a column, an operator and a value.");
+    return { column: f.column, op: f.op as Operator, value: f.value };
+  });
+  if (!Array.isArray(w.order)) throw new QueryError("A query's order is a list.");
+  const order = w.order.map((o) => {
+    if (!plainObject(o) || typeof o.column !== "string" || typeof o.ascending !== "boolean") throw new QueryError("An order is a column and a direction.");
+    return { column: o.column, ascending: o.ascending, ...(typeof o.nullsFirst === "boolean" ? { nullsFirst: o.nullsFirst } : {}) };
+  });
+  if (!Array.isArray(w.rows) || !w.rows.every(plainObject)) throw new QueryError("A query's rows are objects.");
+  if (!CARDINALITIES.has(w.cardinality as QueryState["cardinality"])) throw new QueryError("A query's cardinality is many, one or maybe-one.");
+  return {
+    as: binding,
+    schema: binding.schema,
+    table: w.table,
+    action: w.action as Action,
+    columns: (w.columns as string | null) ?? null,
+    count: w.count === true,
+    head: w.head === true,
+    filters,
+    order,
+    limit: count(w.limit ?? null),
+    offset: count(w.offset ?? null),
+    rows: w.rows as Record<string, unknown>[],
+    written: strings(w.written ?? [], "A query's written columns"),
+    onConflict: w.onConflict == null ? null : strings(w.onConflict, "A query's conflict columns"),
+    ignoreDuplicates: w.ignoreDuplicates === true,
+    cardinality: w.cardinality as QueryState["cardinality"],
+  };
+}
+
+/**
+ * Run a query a runner sent, in `binding`'s schema, through its runner, as
+ * its app's role: where and as whom are the platform's, never the runner's.
+ */
+export async function runQueryWire(sql: Sql, binding: Binding, wire: unknown): Promise<DbResponse<Row>> {
+  let state: QueryState;
+  try {
+    state = stateFromWire(wire, binding);
+  } catch (err) {
+    return failure(toDbError(err));
+  }
+  return execute(sql, state);
+}
+

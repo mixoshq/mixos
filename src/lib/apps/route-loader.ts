@@ -19,6 +19,7 @@
 import { routeLoaders } from "@/generated/app-route-loaders";
 import { loadFromMap, type ModuleLoad } from "@/lib/apps/module-map";
 import { routeLoaderKey } from "@/lib/apps/route-modules";
+import { appIsolation, remoteRouteModule } from "@/lib/runners/app-runners";
 
 export type RouteModuleLoad = ModuleLoad;
 
@@ -29,5 +30,9 @@ export type RouteModuleLoad = ModuleLoad;
  * second line, so no path can name a prototype property.
  */
 export function loadRouteModule(appSlug: string, modulePath: string): Promise<RouteModuleLoad> {
+  // A Registry app whose code runs in its runner is never imported here: its
+  // routes are definitions from their contract, whose handlers run there
+  // (src/lib/runners/app-runners.ts).
+  if (appIsolation(appSlug).on) return Promise.resolve(remoteRouteModule(appSlug, modulePath));
   return loadFromMap(routeLoaders, routeLoaderKey(appSlug, modulePath));
 }

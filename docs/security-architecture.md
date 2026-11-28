@@ -4592,3 +4592,50 @@ declares, which a publisher who controls one of those hosts would see. Where
 connectors run in the server (Vercel, a development server, or
 `MIXOS_ISOLATION=off`), the threat model's first row applies to them, as
 before: their code can reach whatever the server can.
+
+### 33.2 Registry apps in runners (Item 5b): built in steps, not on yet
+
+**Every app still runs in the server process.** Running a Registry app's code
+in a runner is being built kind by kind:
+
+1. routes (step 3a, this);
+2. jobs, syncs, services, MCP tools and search (3b);
+3. hooks, and its pages and widgets in the browser only (3c).
+
+Until all are in, an app running half in a runner would be isolated in name
+only. So the tier stays off for apps (`APP_ISOLATION_READY`,
+`src/lib/runners/app-runners.ts`) and only tests turn it on. `hostTier()` and
+an app's labels say "Runs in the server process", which is still true.
+
+**How a route runs there, once it is on** (`app-runners.ts`, `app-host.ts`):
+
+- **The platform never imports the app's route module.** `loadRouteModule`
+  returns definitions built from the route's contract in the registry. The
+  contract gives the auth tiers, roles, budget and `raw`, so every check before
+  the handler runs as in process, from the contract and never from the
+  module.
+- **The handler is a run in the app's runner.** The platform builds the run's
+  context exactly as it would in process, and keeps it. The runner gets a
+  stand-in, built from values the platform hands in: the user, the
+  settings, which connectors are configured. Every other member is a call back
+  to that context:
+  - `db.run`, a query as data, compiled and run by the platform in the app's
+    schema, as its role, read-only when the run is (`runQueryWire`,
+    `src/lib/db/query.ts`);
+  - `connector.call`, through the facade and the route's budget;
+  - `http.fetch`, through the app's egress check;
+  - `notify.send`, `telemetry.track` and `services.request`.
+
+  The schema, the role and the read-only flag are the platform's, never the
+  runner's word. A query that names another schema finds nothing.
+- **What runs in the runner** is what needs the app's code: the route's input
+  coercion and Zod parse, the handler, and the output's parse.
+- **A request reaches the runner without its `Cookie` or `Authorization`
+  headers.** The platform already decided who the caller is, and the context
+  says so. A raw route's answer comes back without `Set-Cookie`.
+
+**Known limit: the build runs app code.** The registry generator imports
+every app's `route.ts` and `widgets.ts` to read their contracts and widget
+settings (`scripts/generate-project-registry.ts`). That happens in the build,
+not the server, and runners don't cover it.
+
