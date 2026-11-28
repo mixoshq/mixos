@@ -47,10 +47,12 @@ test("without routes, No public routes is left off, not guessed", () => {
   assert.ok(!ids({ egress: [] }).includes("no-public-routes"));
 });
 
-test("Runs isolated only on an isolated tier, which no host has yet", () => {
+test("Runs isolated only for an app whose code runs isolated, with the runner that makes it true", () => {
   assert.ok(ids({}, "isolated").includes("isolated"));
+  assert.ok(!ids({}, "isolated").includes("in-process"));
   assert.ok(!ids({}).includes("isolated"));
-  assert.match(LABELS.isolated.enforcement, /Not built/);
+  assert.match(LABELS.isolated.enforcement, /src\/lib\/runners\/app-runners\.ts/);
+  assert.ok(LABELS.isolated.escapes.length > 0);
 });
 
 test("every label says what makes it true", () => {

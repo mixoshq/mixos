@@ -63,9 +63,11 @@ export const LABELS: Record<LabelId, LabelDefinition> = {
   isolated: {
     id: "isolated",
     label: "Runs isolated",
-    definition: "Its code runs in a process of its own, with none of the platform's secrets.",
-    enforcement: "Not built: see docs/plans/20261128_0146-out-of-process-runners.md. No app has this label yet.",
-    escapes: [],
+    definition:
+      "Its code runs in a process of its own, with none of the platform's secrets, keys, database login or network: its routes, jobs, syncs, services, tools, search and hooks. Its pages and widgets load in the browser only.",
+    enforcement:
+      "src/lib/runners/app-runners.ts and src/lib/runners/supervisor.ts: Node's permission model and an empty environment, with every call the code makes decided by the platform (docs/security-architecture.md §33.2).",
+    escapes: ["secrets-in-env", "pool-on-global", "platform-login", "function-by-reflection", "other-app-schema", "raw-network"],
   },
   "in-process": {
     id: "in-process",
@@ -77,7 +79,12 @@ export const LABELS: Record<LabelId, LabelDefinition> = {
   },
 };
 
-/** How the host runs app code. Every host runs it in the server process today. */
+/**
+ * How an app's code runs. A local app's always runs in the server process: it
+ * is code you wrote. A Registry app's runs isolated where the host has the
+ * tier (appIsolation in src/lib/runners/app-runners.ts, server-only, so a
+ * caller that knows passes it).
+ */
 export type HostTier = "in-process" | "isolated";
 
 export function hostTier(): HostTier {

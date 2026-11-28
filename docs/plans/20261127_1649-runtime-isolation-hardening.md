@@ -1498,8 +1498,7 @@ None.
    built; it answers the open question: server pages of Registry apps need a
    limit (client pages only) on the isolated tier. Step 1, the supervisor, the
    protocol and the capability, is merged. Step 2, connectors in runners (7b),
-   and steps 3a and 3b, Registry apps' routes and handlers in runners (built,
-   off until 3c), are in review, with their departures under the design's "As built".*
+   and steps 3a to 3c, Registry apps in runners (on from 3c), are in review, with their departures under the design's "As built".*
 7. **Item 6.** Detection (benefits from Item 0's facade for refused-call
    recording). *In review:* migration 0007, with the departures under its
    "As built".

@@ -12,6 +12,21 @@ just pulled.
 
 ## 2026-11-28
 
+- **Registry apps run in processes of their own.** On the Docker image, all of a
+  Registry app's code runs in a runner of its own: its routes, jobs, syncs,
+  services, MCP tools, search and `hooks.ts`. That runner has no network, no
+  secrets and no database login. Everything it does is a call the platform
+  decides, so its queries still run as its own role. Its pages and widgets
+  load in the browser only. A local app runs in the server, as before. For app
+  authors:
+  - **a Registry app's pages should be client pages** (`"use client"`): its
+    server pages don't open where apps run isolated, and the build warns about
+    each one;
+  - **a request reaches its code without `Cookie` or `Authorization`.**
+
+  See [`docs/apps/pages.md`](docs/apps/pages.md) and
+  [`docs/security-architecture.md` §33.2](docs/security-architecture.md#332-registry-apps-in-runners-item-5b).
+
 - **Connectors run in processes of their own.** On the Docker image (Render,
   Railway, Compose), each connector now runs in a runner under Node's
   permission model, with no network, no files, no database and no secrets.

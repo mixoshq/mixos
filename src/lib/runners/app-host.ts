@@ -48,7 +48,7 @@ export interface ContextInput {
   /** The connectors the context has: whether each is configured, and its declared methods. */
   connectors: Record<string, { configured: boolean; methods: string[] }>;
   /** Which members the platform's context has. */
-  members: { db: boolean; http: boolean; notifications: boolean; services: boolean; telemetry: boolean };
+  members: { db: boolean; http: boolean; notifications: boolean; services: boolean; telemetry: boolean; hooks?: boolean };
   caller?: unknown;
 }
 
@@ -183,6 +183,19 @@ export function runnerContext(manifest: AppManifest, input: ContextInput, host: 
   if (input.members.telemetry) {
     ctx.telemetry = Object.freeze({ track: (event: string, props?: unknown) => call("telemetry.track", { event, props: props ?? null }) });
   }
+  if (input.members.hooks) {
+    const refuse = () => {
+      throw new AppError("INVALID_INPUT", "Register hooks in hooks.ts: a route or a job can fire them, not add them.");
+    };
+    ctx.hooks = Object.freeze({
+      addAction: refuse,
+      addFilter: refuse,
+      doAction: async (hookName: string, ...args: unknown[]) => {
+        await call("hooks.do", { name: hookName, args });
+      },
+      applyFilters: (hookName: string, value: unknown, ...args: unknown[]) => call("hooks.apply", { name: hookName, value, args }),
+    });
+  }
   if (input.members.services) {
     ctx.services = Object.freeze({
       request: async (provider: string, service: string, params?: unknown) => {
@@ -261,6 +274,17 @@ export interface AppModules {
   routes: Record<string, Record<string, unknown>>;
   /** Handler modules, by `<kind>/<name>`: jobs, sync, services, mcp, search. */
   handlers?: Record<string, Record<string, unknown>>;
+  /** Its hooks.ts, if it has one. */
+  hooks?: Record<string, unknown>;
+}
+
+/** One registration its hooks.ts made, as the platform registers it. */
+export interface HookRegistration {
+  type: "action" | "filter";
+  hook: string;
+  priority?: number;
+  /** Which callback, in the order hooks.ts registered them. */
+  index: number;
 }
 
 /** A handler run's input: the context, and what the kind takes. */
@@ -273,6 +297,8 @@ export interface HandlerRunInput {
   to?: Date;
   cursor?: string | null;
   items?: unknown[];
+  /** A hook's arguments. */
+  args?: unknown[];
 }
 
 /** A service's answer, as it crosses. */
@@ -352,10 +378,46 @@ async function runHandler(
   }
 }
 
+/** A context with nothing in it: hooks.ts registers with none. */
+const EMPTY_CONTEXT: ContextInput = {
+  user: null,
+  env: null,
+  connectors: {},
+  members: { db: false, http: false, notifications: false, services: false, telemetry: false },
+};
+
 /** The runner bundle's run(): one Registry app's server code, served. */
 export function serveApp(modules: AppModules) {
   const manifest = Object.freeze(modules.manifest);
+  // hooks.ts's callbacks, kept here; the platform holds a stand-in for each.
+  let callbacks: Array<(...args: unknown[]) => unknown> | null = null;
+
+  function registerHooks(host: RunnerHost): HookRegistration[] {
+    const entry = modules.hooks?.default;
+    if (typeof entry !== "function") return [];
+    const found: HookRegistration[] = [];
+    const kept: Array<(...args: unknown[]) => unknown> = [];
+    const add = (type: HookRegistration["type"]) => (hook: string, callback: (...args: unknown[]) => unknown, priority?: number) => {
+      if (typeof hook !== "string" || typeof callback !== "function") throw new TypeError("a hook is a name and a callback");
+      found.push({ type, hook, ...(typeof priority === "number" ? { priority } : {}), index: kept.length });
+      kept.push(callback);
+    };
+    const fire = runnerContext(manifest, { ...EMPTY_CONTEXT, members: { ...EMPTY_CONTEXT.members, hooks: true } }, host).hooks as Record<string, unknown>;
+    (entry as (registrar: unknown) => void)({ addAction: add("action"), addFilter: add("filter"), doAction: fire.doAction, applyFilters: fire.applyFilters });
+    callbacks = kept;
+    return found;
+  }
+
   return async function run(kind: string, name: string, input: unknown, host: RunnerHost): Promise<unknown> {
+    if (kind === "hooks.register") return registerHooks(host);
+    if (kind === "hooks.invoke") {
+      // A restarted runner registers again first, in the same order.
+      if (!callbacks) registerHooks(host);
+      const callback = callbacks?.[Number(name)];
+      if (!callback) throw AppError.notFound(`apps/${manifest.slug}/hooks.ts registered no hook ${name}.`);
+      const args = Array.isArray((input as HandlerRunInput)?.args) ? (input as HandlerRunInput).args! : [];
+      return checked(`apps/${manifest.slug} hook ${name}`, (await callback(...args)) ?? null);
+    }
     // An AppError the code throws crosses as one, and the platform answers
     // with it, as in process; anything else is a 500.
     if (kind === "route") return runRoute(manifest, modules.routes[name], input as RouteRunInput, host);

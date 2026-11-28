@@ -64,6 +64,8 @@ export default function MyAppPage() {
 
 Pages are server components by default. Add `"use client"` at the top if you need client-side interactivity (state, effects, event handlers). You can also mix server and client components using standard React patterns. A server page gets its data from its own routes with `callAppRoute`; see [API Routes](./api-routes.md#server-components).
 
+**An app published to a Registry should use client pages.** Where apps run isolated, as on the Docker image, a Registry app's code never runs in the server process. Its client pages load in the browser, and get their data from its routes with `createAppClient` or `useAppQuery`. Its server pages don't open there. The build warns about each server page in an app installed from a Registry. See [`docs/security-architecture.md` §33.2](../security-architecture.md#332-registry-apps-in-runners-item-5b).
+
 ```tsx
 // apps/my-app/pages/reports/Main.tsx — a server component (the default)
 import { callAppRoute } from "@/lib/apps/call";

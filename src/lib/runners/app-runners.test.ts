@@ -19,7 +19,7 @@ test("a local app always runs in the server process: it is code you wrote", () =
   });
 });
 
-test("a Registry app runs in its runner only where the tier is on, and not before step 3c", () => {
+test("a Registry app runs in its runner where the tier is on, and only there", () => {
   registryInstalls.push({ kind: "app", slug: "notes" } as never);
   const env = process.env as Record<string, string | undefined>;
   const before = env.NODE_ENV;
@@ -27,11 +27,11 @@ test("a Registry app runs in its runner only where the tier is on, and not befor
     env.NODE_ENV = "development";
     assert.equal(appIsolation("notes").on, false);
     env.NODE_ENV = "production";
-    assert.equal(APP_ISOLATION_READY, false);
+    assert.equal(APP_ISOLATION_READY, true);
     if (isolationSupport().supported) {
-      assert.deepEqual(appIsolation("notes"), { on: false, reason: "Registry apps run in runners once their every kind of code does" });
-      forceAppIsolation(true);
       assert.deepEqual(appIsolation("notes"), { on: true });
+      forceAppIsolation(false);
+      assert.deepEqual(appIsolation("notes"), { on: false, reason: "running Registry apps in runners is turned off" });
     }
   } finally {
     forceAppIsolation(null);
@@ -86,7 +86,7 @@ test("what the runner's stand-in context is built from: values and which members
     http: { fetch: async () => new Response() },
   });
   assert.deepEqual(input.user?.roles, ["approver"]);
-  assert.deepEqual(input.members, { db: true, http: true, notifications: false, services: false, telemetry: false });
+  assert.deepEqual(input.members, { db: true, http: true, notifications: false, services: false, telemetry: false, hooks: false });
   assert.deepEqual(input.env, { KEY: "v" });
   assert.equal(JSON.stringify(input).includes("fetch"), false);
 });

@@ -339,3 +339,23 @@ details:
   A tool's bad arguments are now refused by the runner's parse, as an
   `INVALID_INPUT` with the issues, rather than by the broker.
 
+### Step 3c: hooks, pages and widgets, and on (in review)
+
+- **`hooks.ts`** runs in the runner. Its registrations come back as a list,
+  and the platform registers a stand-in for each through the real registrar,
+  so consent and the entrypoint rules are unchanged.
+- **Pages and widgets** load in the browser only (`BrowserOnlyAppPage`, and
+  a mount guard in the widget wrapper). The build records which pages are
+  client components. A Registry app's server page is refused where apps run
+  isolated, and the build warns about it. A Registry app's widgets render in
+  the browser only on every host, so the client needn't know the tier.
+- **On.** `APP_ISOLATION_READY` is true. The Reach page and the register
+  review label each app by where its code runs. Every app case in the escape
+  catalogue has its isolated outcome and the test that shows it, including a
+  hostile route that tries every way out from inside its runner.
+- **Left as limits:**
+  - the build still runs app code (the registry generator imports
+    `route.ts` and `widgets.ts`);
+  - `callAppRoute` is for server pages, which a Registry app doesn't have on
+    this tier.
+

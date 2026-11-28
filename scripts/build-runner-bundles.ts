@@ -116,12 +116,19 @@ export function appHandlerFiles(manifest: AppManifest, appsDir: string = path.jo
   return files;
 }
 
+/** A Registry app's hooks.ts, if it has one. */
+export function appHooksFile(manifest: AppManifest, appsDir: string = path.join(ROOT, "apps")): string | null {
+  const file = path.join(appsDir, manifest.slug, "hooks.ts");
+  return fs.existsSync(file) ? file : null;
+}
+
 /** Build one Registry app's bundle into `outRoot/apps/<slug>/bundle.mjs`. */
 export async function buildAppBundle(
   manifest: AppManifest,
   outRoot: string = BUNDLE_ROOT,
   routeFiles: Record<string, string> = appRouteFiles(manifest),
   handlerFiles: Record<string, string> = appHandlerFiles(manifest),
+  hooksFile: string | null = appHooksFile(manifest),
 ): Promise<string> {
   const outfile = path.join(outRoot, "apps", manifest.slug, "bundle.mjs");
   const entries = Object.entries(routeFiles);
@@ -132,12 +139,13 @@ export async function buildAppBundle(
         entries.map(([, file], i) => `import * as r${i} from ${JSON.stringify(file)};`).join("\n") +
         "\n" +
         handlers.map(([, file], i) => `import * as h${i} from ${JSON.stringify(file)};`).join("\n") +
+        (hooksFile ? `\nimport * as hooksModule from ${JSON.stringify(hooksFile)};` : "") +
         `\nimport { serveApp } from ${JSON.stringify(APP_HOST)};\n` +
         `export const run = serveApp({ manifest: ${JSON.stringify(manifest)}, routes: { ` +
         entries.map(([key], i) => `${JSON.stringify(key)}: r${i}`).join(", ") +
         ` }, handlers: { ` +
         handlers.map(([key], i) => `${JSON.stringify(key)}: h${i}`).join(", ") +
-        ` } });\n`,
+        ` }${hooksFile ? ", hooks: hooksModule" : ""} });\n`,
       resolveDir: ROOT,
       sourcefile: `runner-entry-app-${manifest.slug}.ts`,
       loader: "ts",

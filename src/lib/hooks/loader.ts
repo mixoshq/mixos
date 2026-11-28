@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { appIsolation, registerRemoteHooks } from "@/lib/runners/app-runners";
 import { hookLoaders } from "@/generated/app-hook-loaders";
 import { appRegistry } from "@/generated/app-registry";
 import { checkAppGate } from "@/lib/apps/app-gate";
@@ -53,6 +54,8 @@ import type { HookRegistrar } from "./types";
 type Entrypoint = (hooks: HookRegistrar) => void;
 
 const registered = new Map<string, Entrypoint>();
+/** Registry apps whose hooks.ts registered from their runner, this process. */
+const remoteRegistered = new Set<string>();
 
 /**
  * How `hooks.doAction` and `hooks.applyFilters` decide whether an app's
@@ -66,6 +69,28 @@ export async function ensureHooksLoaded(): Promise<void> {
   await Promise.all(
     Object.entries(hookLoaders).map(async ([slug, load]) => {
       if (!(await checkAppGate(slug)).open) return;
+
+      // A Registry app whose code runs in its runner: its hooks.ts runs there,
+      // and what it registers is registered here as stand-ins
+      // (src/lib/runners/app-runners.ts). Once per process; a restarted
+      // runner registers again by itself.
+      if (appIsolation(slug).on) {
+        if (remoteRegistered.has(slug)) return;
+        remoteRegistered.add(slug);
+        hooks.clearEntrypoint(slug);
+        try {
+          await registerRemoteHooks(
+            slug,
+            hooks.createRegistrar(slug, { entrypoint: true, listens: consentedListens(slug, appRegistry) }) as never,
+            appRegistrar(slug) as never,
+          );
+        } catch (err) {
+          hooks.clearEntrypoint(slug);
+          remoteRegistered.delete(slug);
+          console.error(`[hooks] apps/${slug}/hooks.ts couldn't register from its runner:`, err);
+        }
+        return;
+      }
 
       let entry: unknown;
       try {
