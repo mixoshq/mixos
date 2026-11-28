@@ -47,7 +47,7 @@ export function connectorIsolation(): { on: true } | { on: false; reason: string
   const support = isolationSupport();
   if (!support.supported) return { on: false, reason: support.reason };
   if (process.env.NODE_ENV !== "production") {
-    return { on: false, reason: "a development server runs connectors in its own process" };
+    return { on: false, reason: "a development server doesn't use runners" };
   }
   return { on: true };
 }
