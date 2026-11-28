@@ -11,6 +11,8 @@ import { updateWidgetConfig } from "@/lib/dashboard/actions";
 import type { WidgetDefinition } from "@/lib/apps/types";
 import type { WidgetProps } from "@/lib/hooks/types";
 import { widgetLoaders } from "@/generated/app-registry";
+import { registryInstalls } from "@/generated/registry-installs";
+import { useClientValue } from "@/lib/use-client-value";
 import { useDashboardEdit } from "./edit-mode-context";
 import WidgetConfigModal from "./widget-config-modal";
 import { CARD_SURFACE } from "@/components/ui/card";
@@ -31,6 +33,15 @@ interface WidgetWrapperProps {
 }
 
 /** True when the widget declares settings a user can change. */
+/**
+ * Registry apps, whose widgets render in the browser only (Item 5b): a server
+ * render would run their code in the server process. On every host, so it
+ * needn't know whether this one runs apps isolated.
+ */
+const REGISTRY_APPS: ReadonlySet<string> = new Set(
+  registryInstalls.filter((i) => i.kind === "app").map((i) => i.slug),
+);
+
 export function isConfigurable(definition: WidgetDefinition | null): boolean {
   return !!definition?.config && definition.config.length > 0;
 }
@@ -66,9 +77,12 @@ export default function WidgetWrapper({
   // Looked up, never created. `lazy()` runs once per widget at module load
   // (see LAZY_WIDGETS) rather than during render, which is both what React's
   // rule asks for and what stops a remount from discarding the loaded chunk.
-  const WidgetComponent = definition
+  const inBrowser = useClientValue(() => true, false);
+  const lazyWidget = definition
     ? (LAZY_WIDGETS[`${appSlug}/${definition.component}`] ?? null)
     : null;
+  // Not rendered until hydrated, so the lazy loader never runs on the server.
+  const WidgetComponent = REGISTRY_APPS.has(appSlug) && !inBrowser ? null : lazyWidget;
 
   // Slide-in/out classes for the edit bar. Absolutely positioned so it
   // overlays the top of the widget content rather than pushing it down,

@@ -23,6 +23,7 @@
  *      needs to read (see ./actions.ts).
  */
 
+import { registryAppTier } from "@/lib/runners/app-runners";
 import { z } from "zod";
 import { recordAdminAction, type AdminActor } from "../apps/admin-audit";
 import type { DatabaseLocation } from "../db/locality";
@@ -179,7 +180,7 @@ export async function reviewForButton(input: unknown, ctx: ReviewContext): Promi
 
   let review: PendingReview;
   try {
-    review = reviewPendingInstall(root, kind, slug);
+    review = reviewPendingInstall(root, kind, slug, { tier: registryAppTier() });
   } catch (err) {
     if (err instanceof ReviewError) {
       return { ok: false, code: "not-pending", message: err.message, tone: "warning" };

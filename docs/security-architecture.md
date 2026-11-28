@@ -4408,10 +4408,11 @@ A runner is a Node process for one Registry app or one connector, so that its
 code runs where none of the platform's secrets, connections or memory are.
 The design is `docs/plans/20261128_0146-out-of-process-runners.md`.
 
-**Connectors run in runners; apps don't yet.** Every app still runs in the
-server process, as the rest of this document describes, and `hostTier()`
-(`src/lib/apps/labels.ts`) still says so. Every connector runs in a runner of
-its own wherever the tier exists (§33.1). Registry apps come next.
+**Where the tier exists, every connector and every Registry app runs in a
+runner of its own** (§33.1, §33.2). A local app, code you wrote, runs in the
+server process, as the rest of this document describes. So does everything
+where the tier doesn't exist: Vercel, a development server, or
+`MIXOS_ISOLATION=off`.
 
 **How one is started** (`Runner`, `src/lib/runners/supervisor.ts`). The
 platform spawns `runner/bootstrap.mjs` with:
@@ -4593,21 +4594,22 @@ connectors run in the server (Vercel, a development server, or
 `MIXOS_ISOLATION=off`), the threat model's first row applies to them, as
 before: their code can reach whatever the server can.
 
-### 33.2 Registry apps in runners (Item 5b): built in steps, not on yet
+### 33.2 Registry apps in runners (Item 5b)
 
-**Every app still runs in the server process.** Running a Registry app's code
-in a runner is being built kind by kind:
+**Where the tier exists, a Registry app's code runs in its runner, all of
+it.** The tier is the one connectors use (§33.1), applied per app by
+`appIsolation()` in `src/lib/runners/app-runners.ts`. What runs there:
 
-1. routes (step 3a);
-2. jobs, syncs, services, MCP tools and search (3b);
-3. hooks, and its pages and widgets in the browser only (3c).
+- its routes;
+- its jobs, syncs, services, MCP tools and search;
+- its `hooks.ts`.
 
-Until all are in, an app running half in a runner would be isolated in name
-only. So the tier stays off for apps (`APP_ISOLATION_READY`,
-`src/lib/runners/app-runners.ts`) and only tests turn it on. `hostTier()` and
-an app's labels say "Runs in the server process", which is still true.
+Its pages and widgets load in the browser only. The server never imports any
+of its modules. A local app runs in the server process: it is code you wrote.
+The app's Reach page and the register review label each app "Runs isolated"
+or "Runs in the server process", per app.
 
-**How a route runs there, once it is on** (`app-runners.ts`, `app-host.ts`):
+**How a route runs there** (`app-runners.ts`, `app-host.ts`):
 
 - **The platform never imports the app's route module.** `loadRouteModule`
   returns definitions built from the route's contract in the registry. The
@@ -4633,6 +4635,27 @@ an app's labels say "Runs in the server process", which is still true.
 - **A request reaches the runner without its `Cookie` or `Authorization`
   headers.** The platform already decided who the caller is, and the context
   says so. A raw route's answer comes back without `Set-Cookie`.
+
+**Hooks** (step 3c). The app's `hooks.ts` runs in its runner. What it
+registers there comes back as a list. The platform registers each through the
+hook system's own registrar, so consent and the entrypoint rules hold as in
+process. Each registration is a stand-in that calls the real callback in the
+runner (`registerRemoteHooks`). The app's own `doAction` and `applyFilters`
+fire through the platform. Adding a hook from a route or a job is refused:
+hooks are registered in `hooks.ts`.
+
+**Pages and widgets, in the browser only** (step 3c). Next renders even a
+`"use client"` page to HTML in the server process, and a widget's
+`React.lazy` too. So:
+
+- **A client page** of a Registry app loads in the browser after hydration
+  (`BrowserOnlyAppPage`, from the build's client page map,
+  `src/generated/app-page-client-loaders.ts`). Its data comes from its routes,
+  in its runner.
+- **A server page** can't run on this host and says so. The build warns about
+  each one in a Registry app (`scripts/generate-project-registry.ts`).
+- **A Registry app's widgets** render only once hydrated, on every host
+  (`src/components/dashboard/widget-wrapper.tsx`).
 
 **Jobs, syncs, services, MCP tools and search** (step 3b). Each loader
 (the scheduler, the services broker, `loadTool`, the search broker) hands back

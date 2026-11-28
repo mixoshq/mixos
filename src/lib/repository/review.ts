@@ -25,7 +25,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { connectorRequirements, describeRequirement } from "../connectors/requirements";
-import { appLabels } from "../apps/labels";
+import { appLabels, type HostTier } from "../apps/labels";
 import { floorVerdict } from "../platform/version";
 import type { FloorVerdict } from "../platform/version-floor";
 import { contentHashesMatch } from "./content-hash";
@@ -291,7 +291,12 @@ function hostOf(url: unknown): string | null {
  * for a connector. Read field by field from JSON install's check already
  * validated, and shown as text, at most MAX_VALUES per declaration.
  */
-export function declaredBy(kind: PendingKind, manifest: Record<string, unknown>): Declaration[] {
+export function declaredBy(
+  kind: PendingKind,
+  manifest: Record<string, unknown>,
+  /** Where its code would run on this host: a server caller knows (registryAppTier). */
+  tier: HostTier = "in-process",
+): Declaration[] {
   const declared = declaredValues(kind, manifest).map(capped);
   if (kind !== "app") return declared;
   // The labels (src/lib/apps/labels.ts), first, from what its app.json
@@ -305,7 +310,7 @@ export function declaredBy(kind: PendingKind, manifest: Record<string, unknown>)
     connectorRequirements: connectorRequirements(manifest.connectors, manifest.optionalConnectors),
     consumes: records(manifest.consumes).map((c) => ({ app: field(c, "app") ?? "", service: field(c, "service") ?? "" })),
     listensTo: records(manifest.listensTo).map((h) => ({ app: field(h, "app") ?? "", hook: field(h, "hook") ?? "" })),
-  });
+  }, tier);
   return [capped(declaration("Labels", labels.map((l) => l.label))), ...declared];
 }
 
@@ -379,7 +384,12 @@ export function declaredValues(kind: PendingKind, manifest: Record<string, unkno
  * Throws ReviewError when there is nothing to review: no pending install of
  * that name, or one without a readable sidecar or install record of its own.
  */
-export function reviewPendingInstall(root: string, kind: PendingKind, slug: string): PendingReview {
+export function reviewPendingInstall(
+  root: string,
+  kind: PendingKind,
+  slug: string,
+  opts: { tier?: HostTier } = {},
+): PendingReview {
   const where = pendingLocation(root, kind, slug);
   const read = readSidecar(where.sidecar);
   const recordRead = isRealDirectory(where.folder) ? readInstallRecord(where.folder) : null;
@@ -448,7 +458,7 @@ export function reviewPendingInstall(root: string, kind: PendingKind, slug: stri
     sourceUrl: recordSourceUrl(record),
     runs: runGroups(kind, files),
     deferred: sidecar.check.deferred.map((d) => shownText(d, MAX_LINE_CHARS)),
-    declared: manifest ? declaredBy(kind, manifest) : null,
+    declared: manifest ? declaredBy(kind, manifest, opts.tier) : null,
     requiresMixOS: floor,
     replaces: sidecar.replaces ?? null,
     problem,

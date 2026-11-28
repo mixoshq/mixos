@@ -10,6 +10,7 @@ import { requireReadOnlySession } from "@/lib/auth/session";
 import { requireAdmin } from "@/lib/apps/access";
 import { sql } from "@/lib/db/client";
 import { appLabels, hostTier } from "@/lib/apps/labels";
+import { appIsolation } from "@/lib/runners/app-runners";
 import { getAppTrust } from "@/lib/apps/app-review";
 import { getCapabilityStatus } from "@/lib/apps/capability-approvals";
 import { describeCapability } from "@/lib/apps/capabilities";
@@ -85,8 +86,9 @@ export default async function AppReachPage({ params }: { params: Promise<{ slug:
       [],
     ),
   ]);
-  const labels = appLabels(app);
-  const tier = hostTier();
+  // Per app: a Registry app's code runs isolated where the host has the tier.
+  const tier = appIsolation(slug).on ? "isolated" : hostTier();
+  const labels = appLabels(app, tier);
   const calls = (subject: string) => observed?.connectorMethods.filter((m) => m.subject.startsWith(`${subject}.`)) ?? [];
   const reached = (host: string) => observed?.hosts.find((h) => h.host === host.toLowerCase());
   const off = new Set((capabilities?.deniable ?? []).filter((c) => c.denied).map((c) => `${c.kind}:${c.capability}`));
@@ -116,7 +118,7 @@ export default async function AppReachPage({ params }: { params: Promise<{ slug:
           ))}
         </ul>
         <p className="mt-3 text-xs text-muted-foreground">
-          This host runs app code {tier === "in-process" ? "in the server process" : "isolated"}. Every label is tried by
+          Its code runs {tier === "in-process" ? "in the server process" : "in a process of its own"} on this host. Every label is tried by
           the escape suite (tests/escapes/) on every change.
         </p>
       </section>

@@ -15,9 +15,9 @@
  * through the facade and the route's budget, and a request through the app's
  * egress check, exactly as they would in process.
  *
- * Built in steps. Until every kind of app code runs in its runner (step 3c),
- * a Registry app running half in one would be isolated in name only, so the
- * tier stays off for apps (APP_ISOLATION_READY) and tests turn it on.
+ * Every kind of app code runs in its runner: routes, jobs, syncs, services,
+ * MCP tools, search and hooks.ts, and its pages and widgets load in the
+ * browser only (src/lib/apps/loader.ts, src/components/dashboard/widget-wrapper.tsx).
  */
 
 import { existsSync } from "node:fs";
@@ -40,18 +40,19 @@ import {
   toWireResponse,
   type ContextInput,
   type HandlerRunInput,
+  type HookRegistration,
   type RouteRunInput,
   type RouteRunResult,
   type ServiceRunResult,
 } from "./app-host";
 import { Runner, RunnerCallRefusedError, RunnerUnavailableError, type RunnerCall } from "./supervisor";
 
-/** Off until every kind of app code runs in its runner (step 3c). */
-export const APP_ISOLATION_READY = false;
+/** On: every kind of app code runs in its runner (step 3c). Tests can turn it off. */
+export const APP_ISOLATION_READY = true;
 
 let forced: boolean | null = null;
 
-/** For tests: run Registry apps in runners before step 3c turns it on. Null is the default. */
+/** For tests: turn running Registry apps in runners on or off. Null is the default. */
 export function forceAppIsolation(on: boolean | null): void {
   forced = on;
 }
@@ -64,9 +65,17 @@ export function appIsolation(slug: string): { on: true } | { on: false; reason: 
   const tier = connectorIsolation();
   if (!tier.on) return { on: false, reason: tier.reason };
   if (!(forced ?? APP_ISOLATION_READY)) {
-    return { on: false, reason: "Registry apps run in runners once their every kind of code does" };
+    return { on: false, reason: "running Registry apps in runners is turned off" };
   }
   return { on: true };
+}
+
+/**
+ * Where a Registry app's code runs on this host, before it is installed: for
+ * the register review's labels. A local app always runs in the server process.
+ */
+export function registryAppTier(): "isolated" | "in-process" {
+  return connectorIsolation().on && (forced ?? APP_ISOLATION_READY) ? "isolated" : "in-process";
 }
 
 /** Where a Registry app's runner bundle is. */
@@ -94,6 +103,7 @@ interface RunContext {
   notifications?: { send(args: unknown): Promise<unknown> };
   telemetry?: { track(event: string, props?: unknown): Promise<void> };
   services?: { request(provider: string, service: string, params?: unknown): Promise<unknown> };
+  hooks?: { doAction(name: string, ...args: unknown[]): Promise<void>; applyFilters(name: string, value: unknown, ...args: unknown[]): Promise<unknown> };
   caller?: unknown;
 }
 
@@ -127,6 +137,7 @@ export function contextInput(ctx: RunContext): ContextInput {
       notifications: Boolean(ctx.notifications),
       services: Boolean(ctx.services),
       telemetry: Boolean(ctx.telemetry),
+      hooks: Boolean(ctx.hooks),
     },
     ...(ctx.caller !== undefined ? { caller: ctx.caller } : {}),
   };
@@ -190,6 +201,17 @@ export async function appRunnerCall({ run, op, args }: RunnerCall): Promise<unkn
       const a = record(args, "A service request");
       const value = await ctx.services.request(text(a.provider, "A provider"), text(a.service, "A service"), a.params ?? undefined);
       return value instanceof Response ? { kind: "response", response: await toWireResponse(value) } : { kind: "data", value };
+    }
+    case "hooks.do": {
+      if (!ctx.hooks) throw new RunnerCallRefusedError(`${run.subject} has no hooks here.`);
+      const a = record(args, "A hook");
+      await ctx.hooks.doAction(text(a.name, "A hook"), ...(Array.isArray(a.args) ? a.args : []));
+      return null;
+    }
+    case "hooks.apply": {
+      if (!ctx.hooks) throw new RunnerCallRefusedError(`${run.subject} has no hooks here.`);
+      const a = record(args, "A filter");
+      return ctx.hooks.applyFilters(text(a.name, "A filter"), a.value, ...(Array.isArray(a.args) ? a.args : []));
     }
     default:
       throw new RunnerCallRefusedError(`An app may not ask for ${String(op).slice(0, 40)}.`);
@@ -391,5 +413,35 @@ export function remoteHandlerModule(slug: string, kind: HandlerKind, name: strin
     case "search":
       return { default: (ctx: RunContext, input: unknown) => run("search", ctx, { arg: input }, true) };
   }
+}
+
+// ── Hooks ──────────────────────────────────────────────────────────────────
+
+/** What the hook system's registrar takes: src/lib/hooks/types.ts HookRegistrar. */
+interface Registrar {
+  addAction(hookName: string, callback: (...args: unknown[]) => unknown, priority?: number): void;
+  addFilter(hookName: string, callback: (...args: unknown[]) => unknown, priority?: number): void;
+}
+
+/**
+ * Register a Registry app's hooks.ts, run in its runner: each registration
+ * it made is registered here, through `registrar` (so consent and the
+ * entrypoint rules hold as in process), as a stand-in that calls the real
+ * callback in the runner. `fire` is what the app's own doAction and
+ * applyFilters reach: the platform's registrar for it.
+ */
+export async function registerRemoteHooks(slug: string, registrar: Registrar, fire: NonNullable<RunContext["hooks"]>): Promise<number> {
+  const context: ContextInput = { ...NO_CONTEXT, members: { ...NO_CONTEXT.members, hooks: true } };
+  const ctx: RunContext = { hooks: fire };
+  const registrations = (await runInAppRunner(slug, "hooks.register", "hooks", { context } satisfies HandlerRunInput, ctx, {
+    timeoutMs: 10_000,
+  })) as HookRegistration[];
+  for (const reg of registrations) {
+    const standIn = (...args: unknown[]) =>
+      runInAppRunner(slug, "hooks.invoke", String(reg.index), { context, args } satisfies HandlerRunInput, ctx, { timeoutMs: 5_000 });
+    if (reg.type === "action") registrar.addAction(reg.hook, standIn, reg.priority);
+    else registrar.addFilter(reg.hook, standIn, reg.priority);
+  }
+  return registrations.length;
 }
 

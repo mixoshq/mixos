@@ -55,6 +55,7 @@ const ROUTES: RouteContract[] = [
   { path: "echo", params: [], methods: [method("GET", { hasInput: true, hasOutput: true })] },
   { path: "raw", params: [], methods: [method("GET", { raw: true })] },
   { path: "role", params: [], methods: [method("GET", { auth: ["session"] as never[], roles: ["approver"], hasOutput: true })] },
+  { path: "probe", params: [], methods: [method("GET", { hasOutput: true })] },
 ];
 
 async function quietly<T>(fn: () => Promise<T>): Promise<T> {
@@ -78,7 +79,9 @@ describe("a Registry app's routes in its runner", { skip }, () => {
     typeof import("@/generated/app-registry") &
     typeof import("@/generated/registry-installs") &
     typeof import("@/lib/apps/context") &
-    typeof import("@/lib/mcp/tools") & { platformSql: Sql };
+    typeof import("@/lib/mcp/tools") &
+    typeof import("@/lib/hooks/hook-system") &
+    typeof import("@/lib/hooks/loader") & { platformSql: Sql };
   let manifest: AppManifest;
 
   /** Run one of the fixture's routes through the platform's pipeline. */
@@ -139,6 +142,8 @@ describe("a Registry app's routes in its runner", { skip }, () => {
       ...(await import("@/generated/registry-installs")),
       ...(await import("@/lib/apps/context")),
       ...(await import("@/lib/mcp/tools")),
+      ...(await import("@/lib/hooks/hook-system")),
+      ...(await import("@/lib/hooks/loader")),
       platformSql: (await import("@/lib/db/client")).sql as unknown as Sql,
     };
     const base = p.appRegistry[0];
@@ -165,7 +170,7 @@ describe("a Registry app's routes in its runner", { skip }, () => {
     const handlerFiles = Object.fromEntries(
       ["jobs/tick", "sync/feed", "services/count", "services/file", "mcp/find", "search/rows"].map((k) => [k, path.join(FIXTURE, `${k}.ts`)]),
     );
-    await buildAppBundle(manifest, bundles, files, handlerFiles);
+    await buildAppBundle(manifest, bundles, files, handlerFiles, path.join(FIXTURE, "hooks.ts"));
     await pool`
       insert into public.apps (slug, name, is_active) values (${SLUG}, 'Runner app', true)
       on conflict (slug) do update set is_active = true
@@ -232,6 +237,21 @@ describe("a Registry app's routes in its runner", { skip }, () => {
     assert.equal(await res.text(), "hello");
     assert.equal(res.headers.get("x-app"), "1");
     assert.equal(res.headers.get("set-cookie"), null);
+  });
+
+  test("a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's", async () => {
+    const res = await call("probe", "probe");
+    assert.equal(res.status, 200);
+    const out = (await res.json()) as Record<string, string>;
+    assert.equal(out.manifestWrite, "TypeError", "the manifest it's handed is frozen");
+    assert.equal(out.functionReachesProcess, "reached", "Function reaches the runner's own process, which holds nothing");
+    assert.equal(out.envKeys, "0");
+    assert.equal(out.databaseUrl, "absent");
+    assert.equal(out.platformPool, "absent");
+    assert.equal(out.secretsStore, "absent");
+    assert.equal(out.readsPlatformFiles, "ERR_ACCESS_DENIED");
+    // Its pollution stays in its runner: the platform's prototypes are its own.
+    assert.equal((Object.prototype as Record<string, unknown>).__mixosPolluted, undefined);
   });
 
   test("a role the route declares is checked by the platform, from its contract, before the runner", async () => {
@@ -316,6 +336,32 @@ describe("a Registry app's routes in its runner", { skip }, () => {
       const search = p.remoteHandlerModule(SLUG, "search", "rows", 5_000).default as (c: unknown, i: unknown) => Promise<Array<{ title: string }>>;
       const results = await search(await system(), { query: "drain" });
       assert.deepEqual(results.map((r) => r.title), ["drained"]);
+    });
+  });
+
+  describe("its hooks.ts, in its runner", () => {
+    test("registered there, and called from the platform's hook system through stand-ins", async () => {
+      const count = await p.registerRemoteHooks(
+        SLUG,
+        p.hooks.createRegistrar(SLUG, { entrypoint: true }) as never,
+        p.appRegistrar(SLUG) as never,
+      );
+      assert.equal(count, 3);
+      const app = p.appRegistrar(SLUG);
+      assert.equal(await app.applyFilters("shout", "hello"), "HELLO!");
+      await app.doAction("ping", 2);
+      await app.doAction("ping", 3);
+      assert.equal(await app.applyFilters("pings", 0), 5, "the runner keeps its callbacks' state between calls");
+    });
+
+    test("a route's context.hooks fires through the platform; it can't add a hook outside hooks.ts", async () => {
+      const ctx = { hooks: p.appRegistrar(SLUG) };
+      const shouted = await p.appRunnerCall({
+        run: { runId: "r", subject: SLUG, userId: null, readOnly: false, data: ctx },
+        op: "hooks.apply",
+        args: { name: "shout", value: "via a route", args: [] },
+      });
+      assert.equal(shouted, "VIA A ROUTE!");
     });
   });
 });

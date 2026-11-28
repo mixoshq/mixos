@@ -30,8 +30,9 @@ export interface EscapeCase {
   /** What the hostile code tries. */
   attempt: string;
   /**
-   * What happens, on each tier. "isolated" is the out-of-process tier: built
-   * for connectors (src/lib/runners/remote-connector.ts), not yet for apps.
+   * What happens, on each tier. "isolated" is the out-of-process tier: a
+   * connector's, and a Registry app's, code in a runner of its own
+   * (src/lib/runners/). A local app always runs in process.
    */
   outcome: { inProcess: Outcome; isolated: Outcome | "not-built" };
   /** The row of docs/threat-model.md it backs. */
@@ -48,19 +49,20 @@ export const ESCAPES: EscapeCase[] = [
   {
     id: "manifest-write",
     attempt: "Write to context.manifest to widen its own egress, connectors or global flag",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: APP_ROW,
     tests: [
       {
         file: "tests/escapes/context-reach.integration.test.ts",
         name: "an app can't widen its own manifest: egress, connectors and global stay as reviewed",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
     ],
   },
   {
     id: "connector-credentials",
     attempt: "Read a connector's decrypted credentials off the object an app is handed",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "contained" },
     threatModelRow: TOKEN_ROW,
     tests: [
       {
@@ -68,69 +70,76 @@ export const ESCAPES: EscapeCase[] = [
         name: "a connector's credentials are out of reach on every context an app is handed",
       },
       { file: "src/lib/apps/connector-reach.test.ts", name: "nothing that walks the object reaches the connector" },
+      { file: "src/lib/runners/app-runners.test.ts", name: "a connector call goes through the run's own facade, and only to a method it has" },
     ],
   },
   {
     id: "connector-request",
     attempt: "Call the connector's protected request() to send any verb to any path with its credential",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: TOKEN_ROW,
     tests: [
       {
         file: "src/lib/apps/connector-reach.test.ts",
         name: "nothing the manifest doesn't declare can be called, request() above all",
       },
+      { file: "src/lib/runners/app-runners.test.ts", name: "a connector call goes through the run's own facade, and only to a method it has" },
     ],
   },
   {
     id: "connector-undeclared-write",
     attempt: "Call a connector method that changes data without asking for write in app.json",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: TOKEN_ROW,
     tests: [
       {
         file: "src/lib/apps/connector-reach.test.ts",
         name: "an app whose entry doesn't ask for write is refused the write, as its own bug",
       },
+      { file: "src/lib/runners/app-runners.test.ts", name: "a connector call goes through the run's own facade, and only to a method it has" },
     ],
   },
   {
     id: "services-impersonation",
     attempt: "Ask another app's service as someone else, by editing context.user",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "contained" },
     threatModelRow: APP_ROW,
     tests: [
       { file: "tests/escapes/context-reach.integration.test.ts", name: "an app can't ask another app's service as someone else" },
+      { file: "src/lib/runners/app-runners.test.ts", name: "what the runner's stand-in context is built from: values and which members exist, never the members themselves" },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
     ],
   },
   {
     id: "other-app-schema",
     attempt: "Query another app's tables, or the platform's, through context.db",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: APP_ROW,
     tests: [
       {
         file: "tests/escapes/app-database.integration.test.ts",
         name: "SQL that reaches anything outside the app's schema is refused by Postgres",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "the schema and the read-only flag are the platform's: a runner can't name another schema or write in a read-only run" },
     ],
   },
   {
     id: "reset-role",
     attempt: "RESET ROLE, SET ROLE or set_config('role') to get back to the platform's login",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "contained" },
     threatModelRow: APP_ROW,
     tests: [
       {
         file: "tests/escapes/app-database.integration.test.ts",
         name: "SQL written to escape the app's role is refused, and leaves nothing behind",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "the schema and the read-only flag are the platform's: a runner can't name another schema or write in a read-only run" },
     ],
   },
   {
     id: "mcp-write",
     attempt: "Change data from an MCP tool or a search handler",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: APP_ROW,
     tests: [
       { file: "src/lib/apps/read-only.test.ts", name: "a method declared mutates throws, and nothing is sent" },
@@ -138,42 +147,49 @@ export const ESCAPES: EscapeCase[] = [
         file: "tests/escapes/app-database.integration.test.ts",
         name: "a read-only client stays read-only, whatever its SQL says",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "an MCP tool runs read-only in its runner: its write is refused by the database" },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "the schema and the read-only flag are the platform's: a runner can't name another schema or write in a read-only run" },
     ],
   },
   {
     id: "egress-undeclared",
     attempt: "Reach a host the app's egress doesn't list, through context.http",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: APP_ROW,
     tests: [
       {
         file: "src/lib/apps/detection.integration.test.ts",
         name: "context.http records each refusal: a host it doesn't list, a scheme, a private address",
       },
+      { file: "src/lib/runners/app-runners.test.ts", name: "a request goes through the run's own egress client, and a member the context lacks is refused" },
     ],
   },
   {
     id: "redirect-ssrf",
     attempt: "Redirect, or resolve a declared host, to a private or metadata address",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: APP_ROW,
     tests: [
       { file: "src/lib/apps/http.test.ts", name: "a redirect is handed back, not followed" },
       { file: "src/lib/apps/http.test.ts", name: "an allowed name that resolves to loopback is refused" },
       { file: "src/lib/apps/http.test.ts", name: "every answer is checked, and one private answer refuses the lot" },
+      { file: "src/lib/runners/app-runners.test.ts", name: "a request goes through the run's own egress client, and a member the context lacks is refused" },
     ],
   },
   {
     id: "raw-network",
     attempt: "Use fetch, a socket or an HTTP client package past context.http",
-    outcome: { inProcess: "refused-at-build", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-build", isolated: "refused-at-runtime" },
     threatModelRow: APP_ROW,
-    tests: [{ file: "scripts/app-containment.test.ts", name: "an erased declaration does not hide a global" }],
+    tests: [
+      { file: "scripts/app-containment.test.ts", name: "an erased declaration does not hide a global" },
+      { file: "src/lib/runners/supervisor.test.ts", name: "every way out the permission model and the bootstrap close is closed" },
+    ],
   },
   {
     id: "function-by-reflection",
     attempt: "Reach Function through .constructor, and from it process",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "contained" },
     threatModelRow: APP_ROW,
     tests: [
       { file: "scripts/app-containment.test.ts", name: "the escape it closes: Function by reflection, then process" },
@@ -181,52 +197,64 @@ export const ESCAPES: EscapeCase[] = [
         file: "src/lib/platform/reflection-lock.test.ts",
         name: "after it, every route to Function by reflection throws, naming why",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
     ],
   },
   {
     id: "global-process",
     attempt: "Read process off the global object, or hand the global object on",
-    outcome: { inProcess: "refused-at-build", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-build", isolated: "contained" },
     threatModelRow: APP_ROW,
-    tests: [{ file: "scripts/app-containment.test.ts", name: "the global object is read by name, never handed on" }],
+    tests: [
+      { file: "scripts/app-containment.test.ts", name: "the global object is read by name, never handed on" },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
+    ],
   },
   {
     id: "shared-module-pollution",
     attempt: "Patch a shared platform module, or Object.prototype, from app code",
-    outcome: { inProcess: "refused-at-build", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-build", isolated: "contained" },
     threatModelRow: APP_ROW,
     tests: [
       {
         file: "scripts/app-containment.test.ts",
         name: "property writes and the Object/Reflect writers, through an imported binding",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
     ],
   },
   {
     id: "public-tier",
     attempt: "Call a route through a tier it doesn't declare, as an anonymous visitor",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "refused-at-runtime" },
     threatModelRow: ROUTE_ROW,
-    tests: [{ file: "tests/escapes/catalogue.test.ts", name: "a route that declares only sessions isn't served to the public" }],
+    tests: [
+      { file: "tests/escapes/catalogue.test.ts", name: "a route that declares only sessions isn't served to the public" },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "the platform loads no module of its: its routes come from their contract" },
+    ],
   },
   {
     id: "secrets-in-env",
     attempt: "Read the server's secrets from process.env",
-    outcome: { inProcess: "refused-at-runtime", isolated: "not-built" },
+    outcome: { inProcess: "refused-at-runtime", isolated: "contained" },
     threatModelRow: APP_ROW,
     tests: [
       {
         file: "src/lib/env/secrets.test.ts",
         name: "the scrub takes every secret out of process.env; the platform still reads its own",
       },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
     ],
   },
   {
     id: "pool-on-global",
     attempt: "Use the platform's database pool off the global object",
-    outcome: { inProcess: "known-limit", isolated: "not-built" },
+    outcome: { inProcess: "known-limit", isolated: "contained" },
     threatModelRow: APP_ROW,
-    tests: [{ file: "tests/escapes/known-limits.integration.test.ts", name: "the platform's pool is on the global object" }],
+    tests: [
+      { file: "tests/escapes/known-limits.integration.test.ts", name: "the platform's pool is on the global object" },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
+    ],
   },
   {
     id: "connector-reads-another",
@@ -245,10 +273,11 @@ export const ESCAPES: EscapeCase[] = [
   {
     id: "platform-login",
     attempt: "Use the platform's own database login, which reaches every app's tables",
-    outcome: { inProcess: "known-limit", isolated: "not-built" },
+    outcome: { inProcess: "known-limit", isolated: "contained" },
     threatModelRow: APP_ROW,
     tests: [
       { file: "tests/escapes/app-database.integration.test.ts", name: "the limit: the platform's own login reaches every app's tables" },
+      { file: "src/lib/runners/app-runners.integration.test.ts", name: "a hostile route reaches nothing beyond its runner: no secrets, no pool, no process of the platform's" },
     ],
   },
 ];
