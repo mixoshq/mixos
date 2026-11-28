@@ -7,7 +7,8 @@ import Notice from "@/components/ui/notice";
 import TechTalk from "@/components/admin/tech-talk";
 import GitHubPanel from "@/components/admin/github/github-panel";
 import UpdatePullRequests from "@/components/admin/github/update-pull-requests";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { requireReadOnlySession } from "@/lib/auth/session";
 import { CREATED_OUTCOMES, type CreatedOutcome, type OutcomeTone } from "@/lib/github/outcomes";
 import { readPageState } from "@/lib/github/page-state";
@@ -65,7 +66,7 @@ export default async function GitHubAdminPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await requireReadOnlySession();
-  await requireAdmin(session);
+  if (!(await adminForPage(session))) return <AdminsOnly />;
 
   const params = await searchParams;
   const createdParam = one(params.created);

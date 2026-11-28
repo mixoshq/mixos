@@ -9,7 +9,8 @@ import { ExternalLink, Store } from "lucide-react";
 import { appRegistry } from "@/generated/app-registry";
 import { requireReadOnlySession } from "@/lib/auth/session";
 import { docsUrl } from "@/lib/docs";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { installEnabled } from "@/lib/repository/policy";
 import { getAppGrantCounts, getAppTableCounts } from "@/lib/apps/admin-actions";
 import { getAppActiveMap, getAppBuildStatus } from "@/lib/apps/access";
@@ -35,7 +36,7 @@ export default async function AppsAdminPage({
   const query = await searchParams;
   const openSlug = typeof query.app === "string" && appRegistry.some((a) => a.slug === query.app) ? query.app : null;
   const session = await requireReadOnlySession();
-  await requireAdmin(session);
+  if (!(await adminForPage(session))) return <AdminsOnly />;
 
   // Who actually holds each app. One scan for the whole page — see
   // getAppGrantCounts.

@@ -7,7 +7,8 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { registryInstalls } from "@/generated/registry-installs";
 import { requireReadOnlySession } from "@/lib/auth/session";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { proposalTarget } from "@/lib/github/propose";
 import { isBuiltDeployment } from "@/lib/platform/build";
 import { repositoryBaseUrl } from "@/lib/repository/client";
@@ -47,7 +48,7 @@ export default async function BrowsePage({
   backHref: string;
 }) {
   const session = await requireReadOnlySession();
-  await requireAdmin(session);
+  if (!(await adminForPage(session))) return <AdminsOnly />;
 
   if (!installEnabled(kind)) notFound();
 

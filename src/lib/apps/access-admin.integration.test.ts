@@ -499,6 +499,11 @@ describe("the Access tab's server actions", { skip }, () => {
     assert.equal(await count("apps", `slug = '${CRM_APP}' and is_active`), 1);
   });
 
+  test("an admin page gets the admin, and anyone else nothing, from the database", async () => {
+    assert.equal((await p.access.adminForPage({ user: { id: ids.admin } }))?.id, ids.admin);
+    assert.equal(await p.access.adminForPage({ user: { id: ids.alice } }), null);
+  });
+
   test("an optional connector that isn't ready is reported for display, and gates nothing", async () => {
     signIn("admin");
     // The public one needs nothing; the one that isn't installed can't serve it.

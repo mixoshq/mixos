@@ -1307,13 +1307,17 @@ itself:
   THE ONLY CHECK: src/lib/apps/access.ts
   - requireAdmin(session) re-reads the user from the database and
     verifies the `is_admin` column
-  - Applied in every admin page component and every admin server action
+  - Applied in every admin server action
   - Throws "Admin access required" if the user is not an admin
+  - Every admin page makes the same check with adminForPage(session),
+    and for anyone else renders AdminsOnly (that only admins can open
+    it, and a link to their App Manager) instead of its content
 ```
 
 This is a single layer by design, not by omission: an admin flag carried in the
-session JWT could go stale after a demotion, so `requireAdmin()` reads
-`is_admin` from the database on every call rather than trusting the token.
+session JWT could go stale after a demotion, so `requireAdmin()` and
+`adminForPage()` read `is_admin` from the database on every call rather than
+trusting the token.
 
 Because server actions are directly invocable POST endpoints, each admin action
 (`configureConnector`, `setAppActiveAction`, `grantAppAccess`,

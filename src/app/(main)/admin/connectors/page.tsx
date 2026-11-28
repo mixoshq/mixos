@@ -8,7 +8,8 @@ import { ExternalLink, Store } from "lucide-react";
 import { revalidatePath } from "next/cache";
 import { requireReadOnlySession } from "@/lib/auth/session";
 import { docsUrl } from "@/lib/docs";
-import { readAppActiveMap, requireAdmin } from "@/lib/apps/access";
+import { adminForPage, readAppActiveMap, requireAdmin } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { appRegistry } from "@/generated/app-registry";
 import { installEnabled } from "@/lib/repository/policy";
 import { connectorRegistry } from "@/generated/connector-registry";
@@ -103,7 +104,8 @@ export default async function ConnectorsAdminPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await requireReadOnlySession();
-  const adminUser = await requireAdmin(session);
+  const adminUser = await adminForPage(session);
+  if (!adminUser) return <AdminsOnly />;
   // On a built deployment with the GitHub App linked, Remove offers a pull
   // request instead; from what is stored, without asking GitHub on every render.
   const proposal = await proposalTarget("connector");

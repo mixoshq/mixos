@@ -4,7 +4,8 @@
 
 import { createServiceClient, sql } from "@/lib/db/server";
 import { requireReadOnlySession } from "@/lib/auth/session";
-import { requireAdmin } from "@/lib/apps/access";
+import { adminForPage, requireAdmin } from "@/lib/apps/access";
+import AdminsOnly from "@/components/admin/admins-only";
 import { appRegistry } from "@/generated/app-registry";
 import { IS_GRANT_SQL } from "@/lib/apps/grant-rule";
 import {
@@ -23,7 +24,8 @@ import UserTable, {
 
 export default async function UsersAdminPage() {
   const pageSession = await requireReadOnlySession();
-  const pageAdmin = await requireAdmin(pageSession);
+  const pageAdmin = await adminForPage(pageSession);
+  if (!pageAdmin) return <AdminsOnly />;
 
   const supabase = createServiceClient();
 
