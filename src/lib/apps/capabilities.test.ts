@@ -10,6 +10,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DENIABLE, addedCapabilities, appCapabilities, capabilityKey, describeCapability } from "./capabilities";
+import { connectorRegistry } from "@/generated/connector-registry";
+import type { ConnectorManifest } from "@/lib/connectors/types";
 import type { AppManifest } from "./types";
 
 const base = {
@@ -84,4 +86,18 @@ test("each in words", () => {
   assert.ok(words.includes("Has routes anyone can call, signed in or not"));
   assert.ok(words.includes("Changes the install's brand name"));
   assert.equal(describeCapability({ kind: "global", capability: "" }), "Everyone gets it, without a grant");
+});
+
+test("a connector is named as admins know it, and by its name when it isn't installed", () => {
+  connectorRegistry.push({ name: "acme-crm-1234abcd", displayName: "Acme CRM" } as ConnectorManifest);
+  try {
+    assert.equal(
+      describeCapability({ kind: "optional-connector", capability: "acme-crm-1234abcd" }),
+      "Uses the Acme CRM connector, if it is set up",
+    );
+    assert.equal(describeCapability({ kind: "connector-write", capability: "acme-crm-1234abcd" }), "Changes data through Acme CRM");
+  } finally {
+    connectorRegistry.pop();
+  }
+  assert.equal(describeCapability({ kind: "connector", capability: "gone-00000000" }), "Uses the gone-00000000 connector");
 });

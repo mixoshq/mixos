@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { connectorRegistry } from "@/generated/connector-registry";
 import type { AppManifest } from "./types";
 
 /**
@@ -100,6 +101,11 @@ export function addedCapabilities(now: readonly Capability[], approved: Readonly
   return now.filter((c) => !approved.has(capabilityKey(c)));
 }
 
+/** A connector as admins know it: its display name, or its name when it isn't installed. */
+function connectorName(name: string): string {
+  return connectorRegistry.find((c) => c.name === name)?.displayName ?? name;
+}
+
 /** One capability in words, for the admin pages. */
 export function describeCapability(c: Capability): string {
   switch (c.kind) {
@@ -108,11 +114,11 @@ export function describeCapability(c: Capability): string {
     case "egress":
       return `Reaches ${c.capability} itself`;
     case "connector":
-      return `Uses the ${c.capability} connector`;
+      return `Uses the ${connectorName(c.capability)} connector`;
     case "optional-connector":
-      return `Uses the ${c.capability} connector, if it is set up`;
+      return `Uses the ${connectorName(c.capability)} connector, if it is set up`;
     case "connector-write":
-      return `Changes data through ${c.capability}`;
+      return `Changes data through ${connectorName(c.capability)}`;
     case "consumes":
       return `Asks ${c.capability.replace("/", "'s ")} service`;
     case "provides":
