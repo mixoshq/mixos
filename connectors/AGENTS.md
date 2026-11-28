@@ -52,7 +52,7 @@ Read these once, then read the guides. Most agent failures come from ignoring th
 - **Import nothing of the platform's but `@/lib/connectors/*`.** In its runner there is no database: `@/lib/db/*` and the connector config are stubs that throw when used. A webhook handler records nothing in the database.
 - **Let `configured` be.** The platform decides it from `credentialKeys` and `credentialFields`, as the Registry does; an override in the class isn't read where it runs isolated.
 
-See [`docs/security-architecture.md` §33.1](../docs/security-architecture.md#331-connectors-in-runners-item-7b).
+See [`docs/security-architecture.md` §33.1](../docs/security-architecture.md#331-connectors-in-runners).
 
 ## Credential handling
 

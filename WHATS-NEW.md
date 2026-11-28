@@ -25,7 +25,7 @@ just pulled.
   - **a request reaches its code without `Cookie` or `Authorization`.**
 
   See [`docs/apps/pages.md`](docs/apps/pages.md) and
-  [`docs/security-architecture.md` §33.2](docs/security-architecture.md#332-registry-apps-in-runners-item-5b).
+  [`docs/security-architecture.md` §33.2](docs/security-architecture.md#332-registry-apps-in-runners).
 
 - **Connectors run in processes of their own.** On the Docker image (Render,
   Railway, Compose), each connector now runs in a runner under Node's
@@ -41,7 +41,7 @@ just pulled.
 
   See
   [`connectors/AGENTS.md`](connectors/AGENTS.md) and
-  [`docs/security-architecture.md` §33.1](docs/security-architecture.md#331-connectors-in-runners-item-7b).
+  [`docs/security-architecture.md` §33.1](docs/security-architecture.md#331-connectors-in-runners).
 
 - **Connector calls are kept for 90 days, not forever.** The cron tick now
   deletes connector telemetry older than `MIXOS_CONNECTOR_TELEMETRY_DAYS`: 90
