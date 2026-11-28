@@ -34,7 +34,16 @@ import type { RouteMethodContract } from "@/lib/apps/types";
 import { runQueryWire } from "@/lib/db/query";
 import { sql } from "@/lib/db/client";
 import { connectorIsolation, runnerBundleRoot } from "./remote-connector";
-import { responseFromWire, reviveError, toWireResponse, type ContextInput, type RouteRunInput, type RouteRunResult } from "./app-host";
+import {
+  responseFromWire,
+  reviveError,
+  toWireResponse,
+  type ContextInput,
+  type HandlerRunInput,
+  type RouteRunInput,
+  type RouteRunResult,
+  type ServiceRunResult,
+} from "./app-host";
 import { Runner, RunnerCallRefusedError, RunnerUnavailableError, type RunnerCall } from "./supervisor";
 
 /** Off until every kind of app code runs in its runner (step 3c). */
@@ -299,3 +308,88 @@ export function remoteRouteModule(slug: string, modulePath: string): ModuleLoad 
   for (const contract of route.methods) methods[contract.method] = remoteRouteDefinition(slug, modulePath, contract);
   return { kind: "loaded", key: `${slug}/api/${modulePath}/route`, module: methods };
 }
+
+// ── Jobs, syncs, services, MCP tools and search ───────────────────────────────
+
+/** The app modules a handler loader names: src/lib/apps/handler-modules.ts. */
+export type HandlerKind = "jobs" | "sync" | "services" | "mcp" | "search";
+
+/** The empty context a tool's description runs with: it reads only the schema. */
+const NO_CONTEXT: ContextInput = {
+  user: null,
+  env: null,
+  connectors: {},
+  members: { db: false, http: false, notifications: false, services: false, telemetry: false },
+};
+
+const described = new Map<string, Promise<Record<string, unknown>>>();
+
+/**
+ * A Registry app's MCP tool's input schema as JSON Schema, which the tools
+ * list needs, from its runner: the schema is the app's code. Kept per process.
+ */
+export function describeRemoteTool(slug: string, name: string): Promise<Record<string, unknown>> {
+  const key = `${slug}/${name}`;
+  let found = described.get(key);
+  if (!found) {
+    found = runInAppRunner(slug, "mcp.describe", name, { context: NO_CONTEXT } satisfies HandlerRunInput, {}, { timeoutMs: 10_000 }) as Promise<
+      Record<string, unknown>
+    >;
+    found.catch(() => described.delete(key));
+    described.set(key, found);
+  }
+  return found;
+}
+
+/**
+ * A Registry app's job, sync, service, MCP tool or search handler, as a module
+ * whose exports run in its runner: what each loader returns where the app runs
+ * isolated, without importing its code. The platform keeps what it did before
+ * around each: a sync's loop and its state, a service's checks, a tool's
+ * consent and grant, a search's result check. An MCP tool and a search run
+ * read-only.
+ */
+export function remoteHandlerModule(slug: string, kind: HandlerKind, name: string, timeoutMs: number): Record<string, unknown> {
+  const run = (runKind: string, ctx: RunContext, extra: Omit<HandlerRunInput, "context"> = {}, readOnly = false) =>
+    runInAppRunner(slug, runKind, name, { context: contextInput(ctx), ...extra } satisfies HandlerRunInput, ctx, {
+      timeoutMs,
+      readOnly,
+    });
+  switch (kind) {
+    case "jobs":
+      return {
+        default: async (ctx: RunContext) => {
+          await run("job", ctx);
+        },
+      };
+    case "sync":
+      return {
+        default: {
+          brand: Symbol.for("mixos.sync.definition"),
+          fetchPage: (ctx: RunContext, args: { from: Date; to: Date; cursor?: string | null }) =>
+            run("sync.fetchPage", ctx, { from: args.from, to: args.to, cursor: args.cursor ?? null }),
+          upsert: async (ctx: RunContext, items: unknown[]) => {
+            await run("sync.upsert", ctx, { items });
+          },
+          onDrained: async (ctx: RunContext) => {
+            await run("sync.onDrained", ctx);
+          },
+        },
+      };
+    case "services":
+      return {
+        default: async (ctx: RunContext, params: unknown) => {
+          const answer = (await run("service", ctx, { arg: params })) as ServiceRunResult;
+          return answer.kind === "response" ? responseFromWire(answer.response) : answer.value;
+        },
+      };
+    case "mcp":
+      return {
+        default: (ctx: RunContext, input: unknown) => run("mcp", ctx, { arg: input }, true),
+        inputSchema: PASS_THROUGH,
+      };
+    case "search":
+      return { default: (ctx: RunContext, input: unknown) => run("search", ctx, { arg: input }, true) };
+  }
+}
+

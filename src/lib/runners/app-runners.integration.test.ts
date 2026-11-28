@@ -76,7 +76,9 @@ describe("a Registry app's routes in its runner", { skip }, () => {
     typeof import("@/lib/apps/route") &
     typeof import("@/lib/apps/route-loader") &
     typeof import("@/generated/app-registry") &
-    typeof import("@/generated/registry-installs") & { platformSql: Sql };
+    typeof import("@/generated/registry-installs") &
+    typeof import("@/lib/apps/context") &
+    typeof import("@/lib/mcp/tools") & { platformSql: Sql };
   let manifest: AppManifest;
 
   /** Run one of the fixture's routes through the platform's pipeline. */
@@ -135,11 +137,24 @@ describe("a Registry app's routes in its runner", { skip }, () => {
       ...(await import("@/lib/apps/route-loader")),
       ...(await import("@/generated/app-registry")),
       ...(await import("@/generated/registry-installs")),
+      ...(await import("@/lib/apps/context")),
+      ...(await import("@/lib/mcp/tools")),
       platformSql: (await import("@/lib/db/client")).sql as unknown as Sql,
     };
     const base = p.appRegistry[0];
     assert.ok(base);
-    manifest = { ...base, slug: SLUG, name: "Runner app", routes: ROUTES, database: true, connectors: [], optionalConnectors: [], connectorRequirements: [], egress: [] } as AppManifest;
+    manifest = {
+      ...base,
+      slug: SLUG,
+      name: "Runner app",
+      routes: ROUTES,
+      database: true,
+      connectors: [],
+      optionalConnectors: [],
+      connectorRequirements: [],
+      egress: [],
+      mcp: [{ name: "find", description: "Find rows", sources: [], notCovered: [] }] as never,
+    } as AppManifest;
     p.appRegistry.push(manifest);
     p.registryInstalls.push({ kind: "app", slug: SLUG } as never);
     p.forceAppIsolation(true);
@@ -147,7 +162,14 @@ describe("a Registry app's routes in its runner", { skip }, () => {
     p.useRunnerBundleRoot(bundles);
     const { buildAppBundle } = await import("../../../scripts/build-runner-bundles");
     const files = Object.fromEntries(ROUTES.map((r) => [r.path, path.join(FIXTURE, "api", r.path, "route.ts")]));
-    await buildAppBundle(manifest, bundles, files);
+    const handlerFiles = Object.fromEntries(
+      ["jobs/tick", "sync/feed", "services/count", "services/file", "mcp/find", "search/rows"].map((k) => [k, path.join(FIXTURE, `${k}.ts`)]),
+    );
+    await buildAppBundle(manifest, bundles, files, handlerFiles);
+    await pool`
+      insert into public.apps (slug, name, is_active) values (${SLUG}, 'Runner app', true)
+      on conflict (slug) do update set is_active = true
+    `;
     await pool.unsafe(`insert into app_${SLUG.replace(/-/g, "_")}.t (body) values ('first'), ('second')`).catch(async () => {
       const { appSchemaName } = await import("@/lib/apps/app-identifiers");
       await pool.unsafe(`insert into ${appSchemaName(SLUG)}.t (body) values ('first'), ('second')`);
@@ -234,5 +256,66 @@ describe("a Registry app's routes in its runner", { skip }, () => {
     assert.equal(write.error.code, "25006", "a read-only run can't write");
     await assert.rejects(p.appRunnerCall({ run: scope(false), op: "sql.raw", args: {} }), /may not ask for sql\.raw/);
     await assert.rejects(p.appRunnerCall({ run: { ...scope(false), data: undefined }, op: "db.run", args: {} }), /isn't inside an app's run/);
+  });
+
+  describe("its jobs, syncs, services, MCP tools and search, in its runner", () => {
+    const rows = async (body: string) =>
+      Number((await pool.unsafe(`select count(*)::int as n from ${(await import("@/lib/apps/app-identifiers")).appSchemaName(SLUG)}.t where body = $1`, [body]))[0]!.n);
+    const system = () => quietly(() => p.buildSystemAppContext(SLUG)) as Promise<never>;
+
+    test("a job runs in the runner, writing through its own context", async () => {
+      const mod = p.remoteHandlerModule(SLUG, "jobs", "tick", 30_000);
+      await (mod.default as (c: unknown) => Promise<void>)(await system());
+      assert.equal(await rows("from the job"), 1);
+    });
+
+    test("a sync's pages, writes and drain each run there; dates cross as dates", async () => {
+      const def = p.remoteHandlerModule(SLUG, "sync", "feed", 30_000).default as {
+        fetchPage: (c: unknown, a: object) => Promise<{ items: Array<{ id: string }>; nextCursor: string | null }>;
+        upsert: (c: unknown, items: unknown[]) => Promise<void>;
+        onDrained: (c: unknown) => Promise<void>;
+      };
+      const ctx = await system();
+      const first = await def.fetchPage(ctx, { from: new Date(), to: new Date(), cursor: null });
+      assert.deepEqual(first, { items: [{ id: "page-one-true" }], nextCursor: "next" });
+      const second = await def.fetchPage(ctx, { from: new Date(), to: new Date(), cursor: "next" });
+      await def.upsert(ctx, [...first.items, ...second.items]);
+      await def.onDrained(ctx);
+      assert.equal(await rows("page-one-true"), 1);
+      assert.equal(await rows("page-two"), 1);
+      assert.equal(await rows("drained"), 1);
+    });
+
+    test("a service's data comes back as data, its file as a Response", async () => {
+      const ctx = await system();
+      const count = p.remoteHandlerModule(SLUG, "services", "count", 10_000).default as (c: unknown, x: unknown) => Promise<{ n: number }>;
+      assert.equal((await count(ctx, { like: "page-%" })).n, 2);
+      const file = p.remoteHandlerModule(SLUG, "services", "file", 10_000).default as (c: unknown, x: unknown) => Promise<Response>;
+      const res = await file(ctx, {});
+      assert.ok(res instanceof Response);
+      assert.equal(await res.text(), "file-bytes");
+    });
+
+    test("an MCP tool runs read-only in its runner: its write is refused by the database", async () => {
+      const tool = await p.loadTool(SLUG, "find");
+      assert.ok(tool?.describe, "the platform describes it from its runner");
+      const answer = (await tool.handler((await system()) as never, { q: "page" } as never)) as { found: string[]; writeRefused: string };
+      assert.deepEqual(answer.found, ["page-one-true", "page-two"]);
+      assert.equal(answer.writeRefused, "25006");
+      await assert.rejects(Promise.resolve(tool.handler((await system()) as never, { q: "" } as never)), { name: "AppError", code: "INVALID_INPUT" });
+    });
+
+    test("the tools list gets an isolated tool's JSON Schema from its runner", async () => {
+      const entry = await p.describeTool(manifest, { name: "find", description: "Find rows", sources: [], notCovered: [] } as never);
+      const schema = entry?.inputSchema as { properties?: Record<string, unknown>; required?: string[] } | undefined;
+      assert.ok(schema?.properties?.q, "q is in the schema");
+      assert.deepEqual(schema?.required, ["q"]);
+    });
+
+    test("a search handler runs read-only in its runner", async () => {
+      const search = p.remoteHandlerModule(SLUG, "search", "rows", 5_000).default as (c: unknown, i: unknown) => Promise<Array<{ title: string }>>;
+      const results = await search(await system(), { query: "drain" });
+      assert.deepEqual(results.map((r) => r.title), ["drained"]);
+    });
   });
 });

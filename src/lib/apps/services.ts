@@ -21,6 +21,7 @@ import { readOnlyConnectors, refusalMessage } from "./read-only";
 import { createReadOnlyScopedClient } from "./scoped-db";
 import { recordServiceCall } from "./telemetry";
 import { safeErrorMessage } from "@/lib/safe-error";
+import { appIsolation, remoteHandlerModule } from "@/lib/runners/app-runners";
 
 /**
  * App Services broker — governed app-to-app data requests.
@@ -310,6 +311,9 @@ async function loadServiceHandler(
   providerSlug: string,
   serviceName: string,
 ): Promise<ServiceHandler> {
+  if (appIsolation(providerSlug).on) {
+    return remoteHandlerModule(providerSlug, "services", serviceName, REQUEST_TIMEOUT_MS + 2_000).default as ServiceHandler;
+  }
   const load = await loadFromMap(
     serviceLoaders,
     handlerLoaderKey(providerSlug, "services", serviceName),

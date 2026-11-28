@@ -30,6 +30,7 @@ import { connectorErrorResponse } from "@/lib/connectors/response";
 import { DbError, queryWire, TableQuery, type DbResponse, type Row } from "@/lib/db/query";
 import type { AppManifest } from "@/lib/apps/types";
 import { crossable, type RunnerHost } from "./connector-host";
+import { z } from "zod";
 
 /** A Response as it crosses: status, headers, and the whole body. */
 export interface WireResponse {
@@ -253,10 +254,102 @@ async function runRoute(manifest: AppManifest, mod: Record<string, unknown> | un
   return { kind: "data", payload };
 }
 
-/** What a Registry app's bundle carries: its manifest, and its server modules by loader key. */
+/** What a Registry app's bundle carries: its manifest, and its server modules. */
 export interface AppModules {
   manifest: AppManifest;
+  /** Route modules, by their path under api/. */
   routes: Record<string, Record<string, unknown>>;
+  /** Handler modules, by `<kind>/<name>`: jobs, sync, services, mcp, search. */
+  handlers?: Record<string, Record<string, unknown>>;
+}
+
+/** A handler run's input: the context, and what the kind takes. */
+export interface HandlerRunInput {
+  context: ContextInput;
+  /** A service's params, a tool's arguments, a search's input. */
+  arg?: unknown;
+  /** A sync page's window. */
+  from?: Date;
+  to?: Date;
+  cursor?: string | null;
+  items?: unknown[];
+}
+
+/** A service's answer, as it crosses. */
+export type ServiceRunResult = { kind: "data"; value: unknown } | { kind: "response"; response: WireResponse };
+
+function checked(what: string, value: unknown): unknown {
+  const why = crossable(value);
+  if (why) throw new AppError("INVALID_OUTPUT", `${what} returned ${why}, which can't leave its runner.`);
+  return value;
+}
+
+async function runHandler(
+  manifest: AppManifest,
+  handlers: Record<string, Record<string, unknown>>,
+  kind: string,
+  name: string,
+  input: HandlerRunInput,
+  host: RunnerHost,
+): Promise<unknown> {
+  const file = (dir: string) => {
+    const mod = handlers[`${dir}/${name}`];
+    if (!mod) throw AppError.notFound(`apps/${manifest.slug} has no ${dir}/${name}.`);
+    return mod;
+  };
+  const ctx = () => runnerContext(manifest, input.context, host);
+  const what = `apps/${manifest.slug} ${kind} ${name}`;
+  switch (kind) {
+    case "job": {
+      const fn = file("jobs").default;
+      if (typeof fn !== "function") throw new TypeError(`apps/${manifest.slug}/jobs/${name}.ts must export a default function`);
+      await fn(ctx());
+      return null;
+    }
+    case "sync.fetchPage":
+    case "sync.upsert":
+    case "sync.onDrained": {
+      const def = file("sync").default as {
+        fetchPage?: (c: unknown, a: unknown) => Promise<unknown>;
+        upsert?: (c: unknown, items: unknown[]) => Promise<void>;
+        onDrained?: (c: unknown) => Promise<void>;
+      };
+      if (kind === "sync.fetchPage") {
+        return checked(what, await def.fetchPage!(ctx(), { from: input.from, to: input.to, cursor: input.cursor ?? null, signal: host.signal }));
+      }
+      if (kind === "sync.upsert") {
+        await def.upsert!(ctx(), Array.isArray(input.items) ? input.items : []);
+        return null;
+      }
+      if (def.onDrained) await def.onDrained(ctx());
+      return null;
+    }
+    case "service": {
+      const fn = file("services").default as (c: unknown, p: unknown) => unknown;
+      const value = await fn(ctx(), input.arg);
+      return value instanceof Response
+        ? ({ kind: "response", response: await toWireResponse(value) } satisfies ServiceRunResult)
+        : ({ kind: "data", value: checked(what, value) } satisfies ServiceRunResult);
+    }
+    case "mcp": {
+      const mod = file("mcp");
+      const schema = mod.inputSchema as z.ZodType;
+      const parsed = schema.safeParse(input.arg);
+      if (!parsed.success) {
+        throw AppError.invalidInput(
+          `Invalid arguments for ${manifest.slug}__${name}.`,
+          parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        );
+      }
+      return checked(what, await (mod.default as (c: unknown, i: unknown) => unknown)(ctx(), parsed.data));
+    }
+    case "mcp.describe":
+      return z.toJSONSchema(file("mcp").inputSchema as z.ZodType, { io: "input" });
+    case "search":
+      return checked(what, await (file("search").default as (c: unknown, i: unknown) => unknown)(ctx(), input.arg));
+    default:
+      throw new TypeError(`no app run of kind ${kind}`);
+  }
 }
 
 /** The runner bundle's run(): one Registry app's server code, served. */
@@ -265,11 +358,7 @@ export function serveApp(modules: AppModules) {
   return async function run(kind: string, name: string, input: unknown, host: RunnerHost): Promise<unknown> {
     // An AppError the code throws crosses as one, and the platform answers
     // with it, as in process; anything else is a 500.
-    switch (kind) {
-      case "route":
-        return runRoute(manifest, modules.routes[name], input as RouteRunInput, host);
-      default:
-        throw new TypeError(`no app run of kind ${kind}`);
-    }
+    if (kind === "route") return runRoute(manifest, modules.routes[name], input as RouteRunInput, host);
+    return runHandler(manifest, modules.handlers ?? {}, kind, name, input as HandlerRunInput, host);
   };
 }

@@ -325,3 +325,17 @@ from the design above:
 - **The build runs app code** (the registry generator imports `route.ts` and
   `widgets.ts`). It's a known limit, outside the runners.
 
+### Step 3b: jobs, syncs, services, MCP tools and search (in review)
+
+Built, and off with the rest until 3c. Each loader hands back a module whose
+exports are runs (`remoteHandlerModule`), so the scheduler, the services
+broker, the MCP broker and the search broker are unchanged around them. Two
+details:
+
+- **A sync is three runs, with its loop kept in the platform.** The loop reads
+  and writes `_sync_state` as the platform role, which a runner can't.
+- **An MCP tool's input schema is the app's code.** The tools list needs it
+  as JSON Schema, so its runner answers a `describe` run, kept per process.
+  A tool's bad arguments are now refused by the runner's parse, as an
+  `INVALID_INPUT` with the issues, rather than by the broker.
+
