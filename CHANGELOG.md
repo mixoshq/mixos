@@ -8,6 +8,42 @@ tests and internal changes, and is the notes of its GitHub Release.
 Releases are made with `/mixos deploy release`; see the Release section of
 [.claude/skills/mixos/actions/deploy.md](.claude/skills/mixos/actions/deploy.md).
 
+## v0.12.0 (2026-11-28)
+
+Changes since v0.11.1. The larger ones are described in [WHATS-NEW.md](https://github.com/mixoshq/mixos/blob/v0.12.0/WHATS-NEW.md).
+
+### Features
+
+- **os:** show everything an app can reach in its details' Reach tab (5786bd02)
+- **os:** run each Registry app in a runner of its own: its routes, jobs, syncs, services, tools and search (da8d9125, 5099a3e8, 646afcbe)
+- **os:** run each connector in a runner of its own (6715097a)
+- **os:** keep connector calls for 90 days, or MIXOS_CONNECTOR_TELEMETRY_DAYS (2e446c14)
+- **os:** start runners under Node's permission model (a7534504)
+- **os:** labels you can check, and an escape catalogue (2d2e660c)
+- **os:** approve what an app asks for, not just the app (01e85ecd)
+- **os:** let an admin narrow one app's reach on a connector (7440d017)
+- **os:** raise unusual app activity on its tile (dca4ae66)
+- **os:** run a Registry app only once an admin here has reviewed it (9fe9e579)
+- **os:** keep the server's secrets out of app code's reach (9bbfac2d)
+- **os:** give one app its own credentials for a connector (5b8268c1)
+- **os:** show what each app can reach on a connector (89831f15)
+- **os:** run every app query as the app's own database role (4fb3487a)
+
+### Fixes
+
+- **os:** point "Learn how app isolation works" at mixos.org's docs (645ac9d2)
+- **os:** say when a member's apps were switched off, not that none were granted (92af7fb1)
+- **os:** end the welcome tour with what a member can do (ca2c0270)
+- **os:** tell a non-admin an admin page is for admins, not a server error (0bd20c17)
+- **os:** name connectors as admins know them in what an app asks for (1f3e2571)
+- **os:** show on the Reach tab whether an optional connector is ready (62fd79f5)
+- **os:** say plainly why a development server runs connectors in process (e2362a10)
+- **os:** keep a connector's name whole on its tile (460a1d83)
+- **os:** send one query at a time through Supabase's transaction pooler (071e057c)
+- **os:** keep what context hands an app from reaching past it (4ea41e3c)
+- **deps:** Bump tailwind-merge (624a34c6)
+- **os:** app.json's schema names 0.11.0 as its first reader (4b2c22ca)
+
 ## v0.11.1 (2026-11-22)
 
 Changes since v0.11.0. The larger ones are described in [WHATS-NEW.md](https://github.com/mixoshq/mixos/blob/v0.11.1/WHATS-NEW.md).
