@@ -79,9 +79,16 @@ services:
       url: docker.io/curlimages/curl:8.21.0
     schedule: "*/5 * * * *"
     plan: 0.5c-512mb
+    # No shell and no quotes. Render splits this into arguments but keeps the
+    # quote characters, so `sh -c '…'` was handed the whole quoted line as one
+    # command name and exited 127 ("not found"). curl reads the two variables
+    # from the environment itself (--variable %NAME, curl 8.3+) and expands
+    # them into the bearer token and the URL; -w turns the \n into a newline.
     dockerCommand: >-
-      sh -c 'curl -fsS -o /dev/null -w "%{http_code}\n" --max-time 290
-      -H "Authorization: Bearer $CRON_SECRET" "http://$MIXOS_HOST:10000/api/cron"'
+      curl -fsS -o /dev/null -w %{http_code}\n --max-time 290
+      --variable %CRON_SECRET --variable %MIXOS_HOST
+      --expand-oauth2-bearer {{CRON_SECRET}}
+      --expand-url http://{{MIXOS_HOST}}:10000/api/cron
     envVars:
       - key: CRON_SECRET
         fromService:
