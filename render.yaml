@@ -104,6 +104,10 @@ services:
 databases:
   - name: mixos-db
     plan: 0.1c-256mb
+    # 1 GB of disk instead of the plan's 15 GB default, which bills $0.30/GB a
+    # month. A new install needs far less. Render can raise it later, in 5 GB
+    # steps, but never lower it, so it has to be set before the first deploy.
+    diskSizeGB: 1
     postgresMajorVersion: "17"
     databaseName: mixos
     user: mixos

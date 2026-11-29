@@ -59,6 +59,13 @@ The Blueprint uses Render's smallest paid sizes: `0.5c-512mb` for the web
 service and the cron job, and `0.1c-256mb` for Postgres. Scale the web service up
 from the dashboard if 512 MB is tight for your apps.
 
+The database starts with 1 GB of disk, set by `diskSizeGB` in `render.yaml`,
+rather than the 15 GB Render gives that plan by default, because disk is billed
+by the gigabyte every month. Render can raise it later, in 5 GB steps, but never
+lower it. The database's page in the dashboard shows how full it is. Raise it
+there before it fills, or turn on storage autoscaling, which adds half again
+once the disk is 90% full.
+
 ### Trying it on the free tier
 
 To evaluate MixOS at no cost, accepting that free web services sleep when idle
