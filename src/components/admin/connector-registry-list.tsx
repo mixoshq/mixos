@@ -90,9 +90,9 @@ export type ConnectorWithStatus = ConnectorManifest & {
    */
   replacement: ConnectorReplacement | null;
   /**
-   * Whether an admin allowed it to change data (lib/connectors/writable.ts).
-   * Off for every connector until someone allows it, and meaningless for one
-   * with no method declared `mutates`.
+   * Whether it may change data (lib/connectors/writable.ts): always, now that
+   * there is no read-only switch. Meaningless for one with no method declared
+   * `mutates`.
    */
   changesAllowed: boolean;
   oauth: ConnectorOAuthStatus | null;
@@ -121,8 +121,11 @@ interface Props {
     enabled: boolean,
     typedName?: string,
   ) => Promise<void>;
-  /** Allow a connector to change data, or make it read-only again. */
-  changesAction: (connectorName: string, allowed: boolean) => Promise<void>;
+  /**
+   * Forget a disabled connector's shared setup: its credentials, the
+   * deployment's grant and its verification. The server refuses an enabled one.
+   */
+  resetAction: (connectorName: string) => Promise<void>;
   /**
    * What apps called through each connector in the last 30 days, streamed in
    * after the page: null when telemetry couldn't be read.
@@ -134,6 +137,16 @@ interface Props {
   initialApp?: string | null;
   /** Narrow one app's reach on a connector, from its Reach row. */
   setAppLimits?: SetAppLimits;
+}
+
+/** What Reset deletes, in the words of its confirmation. */
+function resetForgets(c: ConnectorWithStatus): string {
+  if (c.credentialFields.length === 0) {
+    return "It asks for no credentials, so only when it was last verified is forgotten.";
+  }
+  return c.oauth && !c.userScoped
+    ? "Its saved credentials and the account connected to it are deleted, with when it was last verified."
+    : "Its saved credentials are deleted, with when it was last verified.";
 }
 
 type StatusFilter = "all" | "configured" | "unconfigured";
@@ -150,7 +163,7 @@ export default function ConnectorRegistryList({
   configureAction,
   testAction,
   switchAction,
-  changesAction,
+  resetAction,
   observed,
   appCredentialActions,
   initialApp = null,
@@ -159,15 +172,25 @@ export default function ConnectorRegistryList({
 }: Props) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
+  /*
+    Only an enabled connector has a dialog: a disabled one's tile offers no
+    Configure, and a link back to it (the OAuth return, a connector error's
+    "configure" link) lands on the grid instead. Dropped here rather than only
+    at render, so enabling it later doesn't open a dialog nobody asked for.
+  */
+  const openOnLoad =
+    initialOpen !== null &&
+    connectors.some((c) => c.name === initialOpen && c.disabledAt === null)
+      ? initialOpen
+      : null;
   /** Which connector's dialog is open. One at a time, by name. */
-  const [openName, setOpenName] = useState<string | null>(initialOpen);
+  const [openName, setOpenName] = useState<string | null>(openOnLoad);
   /**
    * Whether the open dialog was opened by the URL or by a click. Only the URL
-   * case means "you were already mid-setup" — it is set by the OAuth return —
-   * so only that case lands on the Configure tab. A tile click always starts on
-   * Details, including a second click on the same connector.
+   * case can be the way back from an app's own Connect, which lands on that
+   * app's row on the Apps tab. Every other open starts on Configure.
    */
-  const [openedFromUrl, setOpenedFromUrl] = useState(initialOpen !== null);
+  const [openedFromUrl, setOpenedFromUrl] = useState(openOnLoad !== null);
 
   function openTile(name: string) {
     setOpenedFromUrl(false);
@@ -184,6 +207,24 @@ export default function ConnectorRegistryList({
   const [enableError, setEnableError] = useState<string | null>(null);
   /** The connector whose Remove dialog is open, or null. */
   const [removing, setRemoving] = useState<RemoveTarget | null>(null);
+  /** The disabled connector awaiting Reset's confirmation, or null. */
+  const [confirmingReset, setConfirmingReset] =
+    useState<ConnectorWithStatus | null>(null);
+  const [resetting, startReset] = useTransition();
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  function confirmReset() {
+    if (!confirmingReset) return;
+    const name = confirmingReset.name;
+    startReset(async () => {
+      try {
+        await resetAction(name);
+        setConfirmingReset(null);
+      } catch {
+        setResetError("It couldn't be reset. Reload the page and try again.");
+      }
+    });
+  }
 
   function enable(connector: ConnectorWithStatus) {
     if (connector.replacement) {
@@ -271,7 +312,10 @@ export default function ConnectorRegistryList({
     return true;
   });
 
-  const openConnector = connectors.find((c) => c.name === openName) ?? null;
+  // Enabled only, as on load: never a dialog for a connector nothing can call.
+  const openConnector =
+    connectors.find((c) => c.name === openName && c.disabledAt === null) ??
+    null;
 
   return (
     <>
@@ -333,6 +377,13 @@ export default function ConnectorRegistryList({
               onConfigure={() => openTile(connector.name)}
               onDisable={() => setConfirmingDisable(connector)}
               onEnable={() => enable(connector)}
+              onReset={() => {
+                setResetError(null);
+                setConfirmingReset(connector);
+              }}
+              onRemove={() =>
+                setRemoving({ kind: "connector", slug: connector.name, name: connector.displayName })
+              }
               switching={switching}
             />
           ))}
@@ -358,13 +409,12 @@ export default function ConnectorRegistryList({
           key={openConnector.name}
           connector={openConnector}
           open
-          // Back from an app's own Connect: its row, on Details, not the
+          // Back from an app's own Connect: its row, on Apps, not the
           // shared setup on Configure.
-          initialTab={openedFromUrl && !initialApp ? "configure" : "details"}
+          initialTab={openedFromUrl && initialApp ? "apps" : "configure"}
           onClose={() => setOpenName(null)}
           configureAction={configureAction}
           testAction={testAction}
-          changesAction={changesAction}
           observed={observed}
           appCredentialActions={appCredentialActions}
           initialApp={openedFromUrl ? initialApp : null}
@@ -440,6 +490,57 @@ export default function ConnectorRegistryList({
                   </div>
                 )}
               </dl>
+            )}
+          </div>
+        )}
+      </Dialog>
+
+      {/*
+        Reset asks first, as Disable does, and says what goes and what stays:
+        nothing brings a deleted secret back.
+      */}
+      <Dialog
+        open={confirmingReset !== null}
+        onClose={() => setConfirmingReset(null)}
+        title={confirmingReset ? `Reset ${confirmingReset.displayName}?` : ""}
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => setConfirmingReset(null)}
+              disabled={resetting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmReset}
+              busy={resetting}
+              busyLabel="Resetting…"
+            >
+              Reset
+            </Button>
+          </div>
+        }
+      >
+        {confirmingReset && (
+          <div className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              {resetForgets(confirmingReset)} Enabling it again starts its
+              setup from the first step.
+            </p>
+            {(confirmingReset.userScoped || confirmingReset.ownCredentials.length > 0) && (
+              <p className="text-muted-foreground">
+                {confirmingReset.userScoped
+                  ? "Each person's own connection to it stays."
+                  : "Credentials you gave apps of their own stay."}
+              </p>
+            )}
+            {resetError && (
+              <p role="alert" className="text-destructive">
+                {resetError}
+              </p>
             )}
           </div>
         )}

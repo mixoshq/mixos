@@ -7,7 +7,6 @@ import { connectorRegistry } from "@/generated/connector-registry";
 import { sql } from "@/lib/db/client";
 import { recordAdminAction, type AdminActor } from "@/lib/apps/admin-audit";
 import { SCHEDULER_ACTOR } from "@/lib/apps/audit-actors";
-import { connectorWritableKey } from "@/lib/connectors/switch-keys";
 import {
   DENIABLE,
   addedCapabilities,
@@ -169,8 +168,8 @@ export interface ExpiredWrite {
 
 /**
  * Take away write access an app hasn't used. For each active app approved,
- * more than 90 days ago, to change data through a connector that may change
- * data, with no successful call to a write method of it in those 90 days and
+ * more than 90 days ago, to change data through a connector that declares a
+ * method that does, with no successful call to one of them in those 90 days and
  * no limit already taking its writes away: set 7a's "Can't change data"
  * (connector_app_access, with expired_at), and audit `app.capability.expired`.
  * Turning it back on is "Remove its limits" in the connector's Reach section.
@@ -183,9 +182,6 @@ export async function expireUnusedWrites(now: Date = new Date()): Promise<Expire
       join public.apps a on a.slug = ap.app_slug and a.is_active
      where ap.kind = 'connector-write'
        and ap.approved_at < ${cutoff}
-       and exists (
-         select 1 from public.platform_settings s where s.key = 'connector.writable.' || ap.capability
-       )
        and not exists (
          select 1 from public.connector_app_access x
           where x.app_slug = ap.app_slug and x.connector_name = ap.capability and x.writes = 'deny'
@@ -193,8 +189,6 @@ export async function expireUnusedWrites(now: Date = new Date()): Promise<Expire
   `;
   const expired: ExpiredWrite[] = [];
   for (const c of candidates) {
-    // The writable key's name is the switch's, by construction; checked again here.
-    if (`connector.writable.${c.connector}` !== connectorWritableKey(c.connector)) continue;
     const writes = (connectorRegistry.find((r) => r.name === c.connector)?.telemetry ?? [])
       .filter((t) => t.mutates)
       .map((t) => t.method);

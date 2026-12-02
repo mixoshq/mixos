@@ -69,6 +69,7 @@ export function Dialog({
   onClose,
   title,
   icon,
+  titleAside,
   subtitle,
   tabs,
   fixedHeight = false,
@@ -87,6 +88,12 @@ export function Dialog({
    * happens the moment a title is allowed to be arbitrary nodes.
    */
   icon?: ReactNode;
+  /**
+   * Rendered right after the title, on its line — a badge saying what kind of
+   * thing this is. Outside the heading, for the reason `icon` gives: it is not
+   * part of the dialog's accessible name.
+   */
+  titleAside?: ReactNode;
   /**
    * A line under the title, in the header bar. Becomes the dialog's
    * `aria-describedby`, which is what a screen reader reads after the title —
@@ -237,9 +244,18 @@ export function Dialog({
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-lg font-semibold text-foreground">
-              {title}
-            </h2>
+            {titleAside != null ? (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h2 id={titleId} className="text-lg font-semibold text-foreground">
+                  {title}
+                </h2>
+                {titleAside}
+              </div>
+            ) : (
+              <h2 id={titleId} className="text-lg font-semibold text-foreground">
+                {title}
+              </h2>
+            )}
             {subtitle != null && (
               <p
                 id={subtitleId}

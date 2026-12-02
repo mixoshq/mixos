@@ -490,4 +490,81 @@ describe("the connector switch", { skip }, () => {
     upstream({ [ME]: { name: "Acme" } });
     assert.equal((await p.runConnectorTest(KEYED)).ok, true);
   });
+
+  // ── Reset ─────────────────────────────────────────────────────────────────
+
+  test("Reset is refused while the connector is enabled, and changes and records nothing", async () => {
+    const stored = await credentialsRow(KEYED);
+    assert.ok(stored, "no credentials to keep");
+
+    await assert.rejects(p.resetConnector(KEYED, actor), /Disable it before resetting it/);
+    assert.deepEqual(await credentialsRow(KEYED), stored);
+    assert.deepEqual(await audited("connector.reset", KEYED), []);
+
+    await assert.rejects(p.resetConnector("not-a-connector", actor), /not found/);
+    assert.deepEqual(await audited("connector.reset", "not-a-connector"), []);
+  });
+
+  test("Reset forgets a disabled connector's shared setup and keeps each person's own", async () => {
+    await p.saveConnectorTokens(OAUTH, {
+      accessToken: "at",
+      refreshToken: "rt",
+      expiresAt: Date.now() + 3_600_000,
+      scope: "items:read",
+    });
+    await p.recordConnectorVerified(OAUTH, "Signed in as Acme");
+    // The OAuth callback test above left a snapshot of its own.
+    await sql`delete from public.connector_scope_status where connector_name = ${OAUTH}`;
+    await sql`
+      insert into public.connector_scope_status (connector_name, user_id, scope, status)
+      values (${OAUTH}, null, 'items:read', 'granted'), (${OAUTH}, ${actor.id}, 'items:read', 'granted')
+    `;
+    await sql`
+      insert into public.user_connector_oauth (user_id, connector_name, encrypted_credentials)
+      values (${actor.id}, ${OAUTH}, 'SEALED')
+    `;
+    const scopeRows = async () =>
+      (
+        await sql`select user_id from public.connector_scope_status where connector_name = ${OAUTH} order by user_id nulls first`
+      ).map((r) => r.user_id as string | null);
+    assert.deepEqual(await scopeRows(), [null, actor.id]);
+
+    await p.setConnectorEnabled(OAUTH, false, actor);
+    try {
+      await p.resetConnector(OAUTH, actor);
+
+      assert.equal(await credentialsRow(OAUTH), undefined, "the credentials and the grant are gone");
+      assert.equal(await p.getDecryptedConfig(OAUTH), null);
+      assert.deepEqual(await p.getConnectorVerification(OAUTH), {
+        verifiedAt: null,
+        detail: null,
+        configuredAt: null,
+        configuredBy: null,
+      });
+      assert.deepEqual(await scopeRows(), [actor.id], "only the shared grant's snapshot goes");
+      assert.equal(
+        (await sql`select count(*)::int as n from public.user_connector_oauth where connector_name = ${OAUTH}`)[0].n,
+        1,
+        "a person's own connection stays",
+      );
+      // Still off: Reset doesn't touch the switch.
+      assert.equal(await p.isConnectorDisabled(OAUTH), true);
+
+      // Again, with nothing left to forget, is allowed and says so.
+      await p.resetConnector(OAUTH, actor);
+      assert.deepEqual(
+        (await audited("connector.reset", OAUTH)).map((r) => r.details),
+        [{ cleared: true }, { cleared: false }],
+      );
+    } finally {
+      await p.setConnectorEnabled(OAUTH, true, actor);
+      await sql`delete from public.user_connector_oauth where connector_name = ${OAUTH}`;
+      await sql`delete from public.connector_scope_status where connector_name = ${OAUTH}`;
+      await p.saveConnectorConfig(
+        OAUTH,
+        { clientId: "cid", clientSecret: "sec", webhookSecret: "whsec" },
+        actor.id,
+      );
+    }
+  });
 });

@@ -35,9 +35,8 @@ import {
 } from "@/lib/connectors/app-config-admin";
 import { getConnectorsNotInBuild } from "@/lib/connectors/not-in-build";
 import { getDisabledConnectors, getReplacedConnectors } from "@/lib/connectors/switch";
-import { setConnectorEnabled } from "@/lib/connectors/switch-admin";
+import { resetConnector, setConnectorEnabled } from "@/lib/connectors/switch-admin";
 import { getWritableConnectors } from "@/lib/connectors/writable";
-import { setConnectorChanges } from "@/lib/connectors/writable-admin";
 import { TOKEN_KEYS, redirectUriFor } from "@/lib/connectors/oauth";
 import { signInRedirectUriFor } from "@/lib/auth/redirect";
 import { runConnectorTest } from "@/lib/connectors/test-connection";
@@ -141,7 +140,7 @@ export default async function ConnectorsAdminPage({
   const replaced = await getReplacedConnectors(
     connectorRegistry.map((c) => c.name),
   );
-  // Which connectors an admin has allowed to change data: one read for the grid.
+  // Which connectors may change data: every one (lib/connectors/writable.ts).
   const writable = await getWritableConnectors(
     connectorRegistry.map((c) => c.name),
   );
@@ -441,25 +440,16 @@ export default async function ConnectorsAdminPage({
   }
 
   /**
-   * Allow changes, or make the connector read-only again. Takes effect on the
-   * next request: the app context reads it per request. Allowing changes on
-   * an OAuth connector asks for its write scopes from the next Connect on;
-   * the grant it holds now keeps the scopes it was given until then.
+   * Reset a disabled connector: forget its saved credentials, the
+   * deployment's grant and its verification (lib/connectors/switch-admin.ts,
+   * which refuses one that is enabled and audits it).
    */
-  async function changesConnector(
-    connectorName: string,
-    allowed: boolean,
-  ): Promise<void> {
+  async function resetConnectorSetup(connectorName: string): Promise<void> {
     "use server";
     const session = await requireReadOnlySession();
     const admin = await requireAdmin(session);
-    await setConnectorChanges(connectorName, allowed, {
-      id: admin.id,
-      email: admin.email,
-    });
-    // Apps' readiness depends on it, as well as this page.
+    await resetConnector(connectorName, { id: admin.id, email: admin.email });
     revalidatePath("/admin/connectors");
-    revalidatePath("/admin/apps");
   }
 
   return (
@@ -540,7 +530,7 @@ export default async function ConnectorsAdminPage({
         configureAction={configureConnector}
         testAction={testConnector}
         switchAction={switchConnector}
-        changesAction={changesConnector}
+        resetAction={resetConnectorSetup}
         observed={observed}
         appCredentialActions={{
           configure: configureAppConnector,

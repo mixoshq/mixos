@@ -3,9 +3,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * The Details tab's Reach section, rendered on the server: each app that
- * declares the connector, what it may call, and what it called, with the calls
- * streamed in after the rest.
+ * The Reach section on the connector dialog's Apps tab, rendered on the
+ * server: each app that declares the connector, what it may call, and what it
+ * called, with the calls streamed in after the rest.
  */
 
 import { test } from "node:test";
@@ -305,6 +305,8 @@ test("the tile says who it reaches, at a glance", () => {
           onConfigure: () => {},
           onDisable: () => {},
           onEnable: () => {},
+          onReset: () => {},
+          onRemove: () => {},
           switching: false,
         }),
       ),

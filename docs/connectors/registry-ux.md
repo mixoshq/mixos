@@ -47,8 +47,8 @@ next year.
 
 | Tab | Built from | You write |
 | --- | --- | --- |
-| **Details** | the credential row (configured, last verified), the admin switch, Allow changes, other apps' manifests and switches, the last 30 days of `telemetry_events` | *nothing structural* |
-| **Configure** | the platform's save / authorize / verify steps, plus your provider-side steps | **`setup`** |
+| **Configure** | the platform's save / authorize / verify steps, plus your provider-side steps; once they are done, a summary of what they produced | **`setup`** |
+| **Apps** | other apps' manifests and switches, the last 30 days of `telemetry_events`, each app's own credentials and limits | *nothing structural* |
 | **Methods** | `telemetry`: each method, its operation and description, whether it changes data, and the scopes it needs with the grant's verdict on each | **`telemetry[].scopes`** |
 | **Scopes** | `auth.scopes`, checked against the grant, citing `auth.scopesUrl` | **`auth.scopesUrl`** |
 | **Usage Logs** | `telemetry_events` — the last 100 recorded calls | *nothing* |
@@ -70,15 +70,14 @@ Plus `icon` and `description`, which are content rather than design.
 Everything else on all five tabs is derived from data the platform already
 holds. **Usage Logs takes no authoring at all** — declare your methods in
 `telemetry` (which invariant 16 requires anyway) and the log populates itself.
-**Details takes none either**: its Reach section comes from other apps'
-manifests, their switches and the recorded calls, status from the credential
-row. **Scopes** lists `auth.scopes`,
+**Apps takes none either**: its Reach section comes from other apps'
+manifests, their switches and the recorded calls. **Scopes** lists `auth.scopes`,
 which `scripts/check-scopes.ts` writes from your `auth.scopesUrl`. Where the
 provider grants one scope as part of another, add `includes` to the broader
 entry by hand (see [Scopes](scopes.md#a-scope-that-includes-others)), or a
 grant that names only the broader one reports the narrower one refused.
 
-If you find yourself wanting to change the shape of Details or Usage Logs for
+If you find yourself wanting to change the shape of Apps or Usage Logs for
 one connector, that is a platform change and a `docs/plans/` plan — not
 something to work around in a manifest.
 
@@ -88,6 +87,16 @@ The status pill lives in the **tab band**, not in a panel: status belongs to the
 connection rather than to any one view of it, so it stays put while the tabs
 change beneath it. The header carries the icon, the display name and the
 `description`; the footer carries provenance — last updated, and the author.
+The dialog opens on **Configure**.
+
+Only an enabled connector has the dialog. A disabled connector's tile offers
+**Enable** in place of **Configure**, **Delete** (the dialog footer's Remove),
+and, while it holds a setup, a red **Reset**, which asks first and then forgets
+its shared setup: the saved credentials, the deployment's grant, when it was
+last verified and the grant's scope snapshot. Each person's own connection and
+an app's own credentials stay. Enabling it again starts the wizard from the
+first step. A link back to a disabled connector, such as the OAuth return,
+lands on the grid.
 
 Tabs are **never filtered or disabled**: all five render for every connector,
 and one with nothing to show says why in words — a public API's Scopes tab, a
@@ -96,7 +105,7 @@ click that?") the tab bar has no room to answer.
 
 ### The Reach section
 
-The Details tab's **Reach** section answers two questions an admin asks before
+The Apps tab's **Reach** section answers two questions an admin asks before
 changing a connector, and one they ask during an incident: which apps does
 this affect, and what could each one do with it? For every app that declares
 the connector, required or optional:

@@ -272,6 +272,37 @@ export async function mutateConnectorCredentials(
 }
 
 /**
+ * Forget a connector's shared setup: its `connector_configs` row (the saved
+ * credentials, the deployment's OAuth grant, who saved them and when it was
+ * last verified) and the scope snapshot of that grant. Returns whether there
+ * was a row to delete.
+ *
+ * Only the shared setup. Each person's own connection to a user-scoped
+ * connector (`user_connector_oauth`), the snapshot of their grant, and an
+ * app's own credentials (./app-config.ts) are theirs and stay.
+ *
+ * Under the credential lock, as every other write to the row is, so it can't
+ * interleave with a token refresh that would write the grant straight back.
+ */
+export async function clearConnectorConfig(connectorName: string): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    await tx`
+      select pg_advisory_xact_lock(${CONNECTOR_LOCK_NAMESPACE}, ${lockKeyFor(connectorName)})
+    `;
+    const deleted = await tx`
+      delete from public.connector_configs where connector_name = ${connectorName}
+    `;
+    await tx`
+      delete from public.connector_scope_status
+       where connector_name = ${connectorName}
+         and user_id is null
+         and app_slug is null
+    `;
+    return deleted.count > 0;
+  }) as Promise<boolean>;
+}
+
+/**
  * Merge freshly granted OAuth tokens into a connector's credentials.
  *
  * Only ever *adds* the reserved `oauth_*` keys — it can never overwrite the

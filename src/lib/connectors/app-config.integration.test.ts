@@ -71,7 +71,6 @@ async function loadPlatform() {
     ...(await import("./oauth")),
     ...(await import("./oauth-flow")),
     ...(await import("./scope-status")),
-    ...(await import("./writable-admin")),
     ...(await import("@/lib/apps/context")),
     ...(await import("@/lib/apps/connector-gates")),
     ...(await import("../../../scripts/sync-renames")),
@@ -265,11 +264,10 @@ describe("an app's own connector credentials", { skip }, () => {
     await (await connectorOf<Keyed>(SHARED, KEYED)).listItems();
     assert.deepEqual(seen.apiKeys, ["own-key", "shared-key"]);
 
-    // Its gate reads its own: set up, and stopped only because it asks to
-    // change data in a connector that is read-only, as the shared one would be.
-    assert.deepEqual(
-      (await p.getMissingTenantConfigConnectors(OWN)).find((m) => m.name === KEYED)?.state,
-      "read-only",
+    // Its gate reads its own: set up, so nothing stops it.
+    assert.equal(
+      (await p.getMissingTenantConfigConnectors(OWN)).find((m) => m.name === KEYED),
+      undefined,
     );
     // An app that doesn't declare the connector can't have its own.
     assert.equal(await p.configureAppCredentials(actor, KEYED, STRANGER, { apiKey: "x" }), false);
@@ -351,25 +349,17 @@ describe("an app's own connector credentials", { skip }, () => {
     assert.ok(!start.authorizeUrl.includes(OWN), "the slug is in no part of what goes to the provider");
     const flow = p.openFlowState(start.sealedFlow);
     assert.equal(flow?.appSlug, OWN);
-    assert.equal(flow?.writes, false, "read-only: no write scopes");
-    assert.doesNotMatch(url.searchParams.get("scope") ?? "", /things:write/);
+    // This app asks to change data: the write scopes.
+    assert.equal(flow?.writes, true);
+    assert.match(url.searchParams.get("scope") ?? "", /things:write/);
 
-    // Changes allowed, and this app asks for them: the write scopes.
-    await p.setConnectorChanges(OAUTH, true, actor);
-    try {
-      const writing = await p.startConnectorOAuth(OAUTH, session, returnTo, OWN);
-      assert.ok(writing.ok);
-      assert.equal(p.openFlowState(writing.sealedFlow)?.writes, true);
-      assert.match(new URL(writing.authorizeUrl).searchParams.get("scope") ?? "", /things:write/);
-      // An app that only reads gets no write scopes, whatever the connector allows.
-      await p.configureAppCredentials(actor, OAUTH, SHARED, { clientId: "reader-cid", clientSecret: "reader-secret" });
-      const reading = await p.startConnectorOAuth(OAUTH, session, returnTo, SHARED);
-      assert.ok(reading.ok);
-      assert.equal(p.openFlowState(reading.sealedFlow)?.writes, false);
-      await p.removeAppCredentials(actor, OAUTH, SHARED);
-    } finally {
-      await p.setConnectorChanges(OAUTH, false, actor);
-    }
+    // An app that only reads gets no write scopes, whatever the connector declares.
+    await p.configureAppCredentials(actor, OAUTH, SHARED, { clientId: "reader-cid", clientSecret: "reader-secret" });
+    const reading = await p.startConnectorOAuth(OAUTH, session, returnTo, SHARED);
+    assert.ok(reading.ok);
+    assert.equal(p.openFlowState(reading.sealedFlow)?.writes, false);
+    assert.doesNotMatch(new URL(reading.authorizeUrl).searchParams.get("scope") ?? "", /things:write/);
+    await p.removeAppCredentials(actor, OAUTH, SHARED);
 
     // An app that doesn't declare it can't start one.
     assert.deepEqual(await p.startConnectorOAuth(OAUTH, session, returnTo, STRANGER), {
@@ -393,12 +383,13 @@ describe("an app's own connector credentials", { skip }, () => {
       (await p.getScopeStatus(OAUTH, null, OWN)).map((r) => [r.scope, r.status]),
       [
         ["things:read", "granted"],
-        ["things:write", "unknown"],
+        // Asked for, and the provider granted only the read.
+        ["things:write", "refused"],
       ],
     );
     assert.deepEqual(await p.getScopeStatus(OAUTH), [], "the shared grant's record holds no app's rows");
     assert.deepEqual(await audited("connector.connect", OAUTH), [
-      { scopes: ["things:read"], writes: false, app: OWN },
+      { scopes: ["things:read"], writes: true, app: OWN },
     ]);
   });
 
