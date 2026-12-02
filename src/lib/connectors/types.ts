@@ -384,8 +384,16 @@ export interface ConnectorAuthor {
 
 export interface CredentialField {
   key: string;
+  /** What the admin sees. MixOS adds "(optional)" to an optional field's. */
   label: string;
   type: "text" | "password";
+  /**
+   * The connector works without it: a regional or sandbox host, say. The form
+   * never requires it and labels it optional. A key the connector reads to
+   * authenticate (`auth.credentialKeys`) or to verify a webhook can't be
+   * optional; the build refuses it (scripts/manifest-schemas.ts).
+   */
+  optional?: boolean;
 }
 
 export interface BaseConnector {

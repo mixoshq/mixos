@@ -198,6 +198,9 @@
               "text",
               "password"
             ]
+          },
+          "optional": {
+            "type": "boolean"
           }
         },
         "required": [

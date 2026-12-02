@@ -137,6 +137,41 @@ function connectorProblems(manifest: Record<string, unknown>): string {
   return parsed.success ? "" : formatZodError(parsed.error);
 }
 
+test("a credential field may be optional, unless the connector can't work without it", () => {
+  const apiKey = { key: "apiKey", label: "API Key", type: "password" };
+  const host = { key: "baseUrl", label: "API host", type: "text", optional: true };
+  const auth = { strategy: "apiKey", credentialKeys: ["apiKey"] };
+  assert.equal(connectorProblems(connector({ auth, credentialFields: [apiKey, host] })), "");
+
+  // A key the strategy authenticates with.
+  assert.match(
+    connectorProblems(connector({ auth, credentialFields: [{ ...apiKey, optional: true }, host] })),
+    /credential "apiKey" is optional, but the connector can't work without it: it is one of auth\.credentialKeys/,
+  );
+  // Authorization code's client, named or by default.
+  const oauth = connectorProblems(
+    connector({
+      auth: { strategy: "oauth2_authorization_code" },
+      credentialFields: [
+        { key: "clientId", label: "Client ID", type: "text", optional: true },
+        { key: "clientSecret", label: "Client secret", type: "password" },
+      ],
+    }),
+  );
+  assert.match(oauth, /credential "clientId" is optional, .* the OAuth client \(clientId and clientSecret/);
+  // A webhook's signing secret.
+  assert.match(
+    connectorProblems(
+      connector({
+        auth,
+        credentialFields: [apiKey, { key: "signingSecret", label: "Signing secret", type: "password", optional: true }],
+        webhook: { secretKey: "signingSecret", algorithm: "hmac-sha256", signatureHeader: "X-Signature" },
+      }),
+    ),
+    /credential "signingSecret" is optional, .* the webhook's signing secret/,
+  );
+});
+
 test("a connector declares its version", () => {
   assert.equal(connectorProblems(connector()), "");
   const unversioned: Record<string, unknown> = connector();

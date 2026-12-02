@@ -32,6 +32,7 @@ import type {
 } from "@/lib/connectors/types";
 import type { ConnectorConfigState } from "@/lib/connectors/status";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
+import { credentialFieldView, credentialNames as credentialNamesOf } from "@/lib/connectors/credential-form";
 import {
   grantHoldsWriteScopes,
   isScopeRequested,
@@ -570,7 +571,7 @@ interface Step {
   body: ReactNode;
   /**
    * The step's primary control, rendered bottom-right of the panel — always the
-   * same corner, whether it is "Save credentials", "Connect" or "Verify". A
+   * same corner, whether it is the credentials' Next, "Connect" or "Verify". A
    * wizard whose button moves per step makes the reader hunt for it four times.
    *
    * Omitted by a step with nothing to validate, which gets a plain "Next"
@@ -578,6 +579,12 @@ interface Step {
    * one it cannot.
    */
   action?: ReactNode;
+  /**
+   * The action is itself the way forward, so the step never gets the plain
+   * Next beside it, done or not: two buttons saying "go on" in one corner,
+   * one of which saves and one of which doesn't, is a guess for the reader.
+   */
+  actionAdvances?: boolean;
 }
 
 /** Ties the submit button, which lives in the action row, to the form above it. */
@@ -803,9 +810,8 @@ export default function ConnectorConfigureDialog({
     }
   }
 
-  const credentialNames = connector.credentialFields
-    .map((f) => f.label)
-    .join(" and ");
+  // The required fields by name: an optional one doesn't hold up the step.
+  const credentialNames = credentialNamesOf(connector.credentialFields);
 
   const steps: Step[] = [];
 
@@ -935,47 +941,53 @@ export default function ConnectorConfigureDialog({
           id={CREDENTIALS_FORM_ID}
           action={(formData) =>
             startSave(async () => {
+              // Nothing typed, on a set already saved: Next only moves on.
+              // Saving an empty form writes nothing and audits a save that
+              // didn't happen.
+              const typed = connector.credentialFields.some(
+                (f) => String(formData.get(f.key) ?? "").length > 0,
+              );
+              if (!typed && credentialsSaved) {
+                advanceFrom("credentials");
+                return;
+              }
               const saved = await configureAction(formData);
-              // Only a save that actually stored something completes this step;
+              // Only a save that leaves a usable set completes this step;
               // advancing regardless would let an empty submit skip straight past
-              // it.
+              // it. The required fields stop an empty first save in the browser.
               if (saved) advanceFrom("credentials");
             })
           }
           className="space-y-4"
         >
           <input type="hidden" name="connectorName" value={connector.name} />
-          {connector.credentialFields.map((field) => (
-            <Field
-              key={field.key}
-              label={field.label}
-              // Required only while nothing is stored. Once it is, blank means
-              // "keep what is there", which is the hint below.
-              required={!credentialsSaved}
-              hint={
-                credentialsSaved
-                  ? "Already saved. Leave blank to keep the current value."
-                  : undefined
-              }
-            >
-              {(args) => (
-                <input
-                  {...args}
-                  type={field.type === "password" ? "password" : "text"}
-                  name={field.key}
-                  required={!credentialsSaved}
-                  autoComplete="off"
-                  placeholder={
-                    credentialsSaved ? "••••••••" : `Enter ${field.label}`
-                  }
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-              )}
-            </Field>
-          ))}
+          {connector.credentialFields.map((field) => {
+            // Required only while nothing is stored, and an optional field
+            // never: blank keeps what is there (lib/connectors/credential-form.ts).
+            const view = credentialFieldView(field, {
+              any: credentialsSaved,
+              field: connector.savedCredentialKeys.includes(field.key),
+            });
+            return (
+              <Field key={field.key} label={view.label} required={view.required} hint={view.hint}>
+                {(args) => (
+                  <input
+                    {...args}
+                    type={field.type === "password" ? "password" : "text"}
+                    name={field.key}
+                    required={view.required}
+                    autoComplete="off"
+                    placeholder={view.placeholder}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  />
+                )}
+              </Field>
+            );
+          })}
         </form>
       </>
     ),
+    // Next saves what was typed and moves on: there is no separate save.
     action: (
       <Button
         type="submit"
@@ -985,9 +997,10 @@ export default function ConnectorConfigureDialog({
         busy={saving}
         busyLabel="Saving…"
       >
-        {credentialsSaved ? "Update credentials" : "Save credentials"}
+        Next
       </Button>
     ),
+    actionAdvances: true,
   };
   // A connector that declares no credential fields — a public API — has
   // nothing to save, so the wizard goes from the provider's steps to Verify.
@@ -1576,7 +1589,7 @@ export default function ConnectorConfigureDialog({
                     </Button>
                   )}
                   {current.action}
-                  {(current.action == null || current.done) && advance}
+                  {(current.action == null || (current.done && !current.actionAdvances)) && advance}
                 </div>
               </div>
             </div>

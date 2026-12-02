@@ -182,6 +182,7 @@ test("once they arrive, each app's calls fill its row", async () => {
 const own = (appSlug: string, state: "ready" | "needs-authorization" | "unconfigured" | "unreadable" = "ready") => ({
   appSlug,
   state,
+  savedKeys: state === "unreadable" ? [] : ["apiKey"],
   configuredAt: null,
   configuredBy: null,
   verifiedAt: null,

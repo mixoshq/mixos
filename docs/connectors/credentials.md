@@ -29,6 +29,37 @@ const items = await myService.listItems();
 import from `@connectors/my-service-3f9a2c1b`. See [Usage in Apps](usage-in-apps.md) for
 the whole route.
 
+## Optional fields
+
+A field the connector works without takes `"optional": true` in
+`credentialFields`: an API host only an EU account fills in, say.
+
+```json
+"credentialFields": [
+  { "key": "apiKey", "label": "API Key", "type": "password" },
+  { "key": "baseUrl", "label": "API host", "type": "text", "optional": true }
+]
+```
+
+- **The form** labels it "API host (optional)", never stars or requires it,
+  and leaves it out of the step's name ("Save your API Key"). Leave
+  "(optional)" out of the label: MixOS writes it.
+- **Saving** skips a blank field, as for any other, and a blank field keeps
+  what is stored. There is no clearing one from the form.
+- **Readiness** never waits for one. A connector reads as Configured once its
+  `auth.credentialKeys` hold values; with none declared, a value in an
+  optional field alone doesn't count, and a public API whose only fields are
+  optional is ready with nothing saved
+  ([`status.ts`](../../src/lib/connectors/status.ts)).
+- **The build refuses** `optional` on a key the connector can't work
+  without: one of `auth.credentialKeys` (authorization code's
+  `clientId`/`clientSecret` by default), the webhook's `secretKey`, or a
+  sign-in connector's `clientId`/`clientSecret`.
+
+A field without the flag is required until anything is saved; after that,
+blank keeps what is stored, so an admin can replace one value without
+re-entering the rest.
+
 ## Updating Credentials
 
 Credentials can be updated at any time through the Connector Registry admin page. The new credentials take effect on the next request — no restart required. The platform decrypts credentials fresh each time an app context is built.

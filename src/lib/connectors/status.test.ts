@@ -36,6 +36,23 @@ test("a connector with fields still waits for them to be filled in", () => {
   );
 });
 
+test("an optional field is never what makes a connector configured, nor what it waits for", () => {
+  const fields = [{ key: "token" }, { key: "baseUrl", optional: true }];
+  // A regional host saved on its own is not a credential to call with.
+  assert.equal(connectorConfigState({ strategy: "none" }, { baseUrl: "https://eu.x.test" }, fields), "unconfigured");
+  assert.equal(connectorConfigState({ strategy: "none" }, { token: "t" }, fields), "ready");
+  // A public API whose only field is an optional host is ready with nothing saved.
+  assert.equal(connectorConfigState({ strategy: "none" }, {}, [{ key: "baseUrl", optional: true }]), "ready");
+  // With credentialKeys, as SendGrid declares, only the keys decide.
+  assert.equal(
+    connectorConfigState({ strategy: "apiKey", credentialKeys: ["apiKey"] }, { apiKey: "SG.x" }, [
+      { key: "apiKey" },
+      { key: "baseUrl", optional: true },
+    ]),
+    "ready",
+  );
+});
+
 test("a strategy that authenticates is never ready on an empty declaration", () => {
   // The build rejects this manifest; the rule must not paper over it either.
   assert.equal(connectorConfigState({ strategy: "apiKey" }, {}, []), "unconfigured");

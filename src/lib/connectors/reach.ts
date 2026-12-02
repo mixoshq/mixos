@@ -90,6 +90,8 @@ export interface OwnCredentialStatus {
    * then has the connector unconfigured.
    */
   state: "ready" | "needs-authorization" | "unconfigured" | "unreadable";
+  /** Which of its credential fields hold a value, by key; none when unreadable. Never the values. */
+  savedKeys: string[];
   /** When they were last saved, and by whom. */
   configuredAt: number | null;
   configuredBy: string | null;

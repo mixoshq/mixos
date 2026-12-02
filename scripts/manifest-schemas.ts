@@ -1496,6 +1496,12 @@ const credentialFieldSchema = z.strictObject({
   key: z.string().min(1),
   label: z.string().min(1),
   type: z.enum(["text", "password"]),
+  /**
+   * The connector works without it. The form neither requires it nor marks
+   * it, and MixOS adds "(optional)" to its label. Refused on a key the
+   * connector can't work without (the manifest's own check, below).
+   */
+  optional: z.boolean().optional(),
 });
 
 /**
@@ -1962,7 +1968,44 @@ export const RawConnectorManifestSchema = z
         });
       }
     }
+
+    // A field the connector can't work without can't be optional: readiness
+    // requires the auth keys (src/lib/connectors/status.ts), the webhook route
+    // its secret, and Auth.js a sign-in connector's client. "Optional" there is
+    // a promise the form would make and the connector break.
+    const needed = new Set<string>([
+      ...(m.auth?.strategy === "oauth2_authorization_code"
+        ? (m.auth.credentialKeys ?? ["clientId", "clientSecret"])
+        : (m.auth?.credentialKeys ?? [])),
+      ...(m.webhook ? [m.webhook.secretKey] : []),
+      ...(m.signIn ? SIGN_IN_CREDENTIAL_KEYS : []),
+    ]);
+    (m.credentialFields ?? []).forEach((f, i) => {
+      if (f.optional && needed.has(f.key)) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `credential "${f.key}" is optional, but the connector can't work without it: it is ` +
+            `${describeNeed(m, f.key)}. Drop "optional", or stop requiring the key.`,
+          path: ["credentialFields", i, "optional"],
+        });
+      }
+    });
   });
+
+/** Why a connector needs one credential key, for the refusal above. */
+function describeNeed(
+  m: { auth?: { strategy?: string; credentialKeys?: string[] }; webhook?: { secretKey: string }; signIn?: unknown },
+  key: string,
+): string {
+  if (m.webhook?.secretKey === key) return "the webhook's signing secret (webhook.secretKey)";
+  if (m.signIn && (SIGN_IN_CREDENTIAL_KEYS as readonly string[]).includes(key)) {
+    return "the client a sign-in connector signs people in with";
+  }
+  return m.auth?.credentialKeys?.includes(key)
+    ? `one of auth.credentialKeys, which readiness requires`
+    : `the OAuth client (clientId and clientSecret, the default auth.credentialKeys)`;
+}
 
 // ── themes ───────────────────────────────────────────────────────────────────
 

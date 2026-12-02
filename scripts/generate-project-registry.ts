@@ -1955,7 +1955,7 @@ interface ConnectorManifestOut {
   userScoped?: boolean;
   description: string;
   setup?: ConnectorSetupGuide;
-  credentialFields: { key: string; label: string; type: string }[];
+  credentialFields: { key: string; label: string; type: string; optional?: boolean }[];
   authors: AppAuthor[];
   lastUpdated: number | null;
   telemetry: ConnectorTelemetryDefinition[];

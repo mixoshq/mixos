@@ -61,6 +61,11 @@ export type ConnectorWithStatus = ConnectorManifest & {
    */
   state: ConnectorConfigState;
   /**
+   * Which credential fields hold a value in the shared row, by key, so the
+   * form says "Already saved" only on those. Never the values.
+   */
+  savedCredentialKeys: string[];
+  /**
    * When Test Connection last actually succeeded. Distinct from `state`, which
    * only knows what is stored — a complete credential set the upstream rejects
    * still reads as "ready".
