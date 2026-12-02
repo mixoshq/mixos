@@ -1868,13 +1868,17 @@ export default function ConnectorConfigureDialog({
             a scope table under "Create a Google Cloud OAuth app" reads as part
             of that step and gets done or skipped accordingly. A link here has
             no sentence around it, so its "?" says when to open it.
+
+            One line: the label, then the links side by side. When they run
+            past the edge they wrap under the first link, not under the label,
+            so the label stays a column of its own.
           */}
           {setup?.docs && setup.docs.length > 0 && (
-            <section className="mt-5 border-t border-border pt-3">
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            <section className="mt-5 flex items-baseline gap-3 border-t border-border pt-3">
+              <h3 className="shrink-0 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 Reference
               </h3>
-              <ul className="mt-2 space-y-1.5">
+              <ul className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5">
                 {setup.docs.map((doc) => (
                   <li key={doc.url} className="text-sm">
                     <DocLink link={doc} />{" "}

@@ -311,7 +311,7 @@ A native `title` tooltip is **mouse-only, invisible until hover, un-stylable, an
 
 The middle case — *"it matters to someone, sometimes"* — is the one that keeps producing `title=` attributes, and it has two real answers:
 
-- **A definition or a caveat someone may want on demand** → `InfoTooltip` from [`@/components/ui/info-tooltip`](../../src/components/ui/info-tooltip.tsx). It's keyboard-reachable, dismissible with Escape, and styled like the rest of the app.
+- **A definition or a caveat someone may want on demand** → `InfoTooltip` from [`@/components/ui/info-tooltip`](../../src/components/ui/info-tooltip.tsx). It opens on hover, keyboard focus and tap, closes with Escape, floats above everything around it (so a scrolling panel can't clip it), and is styled like the rest of the app.
 - **The full text of something you truncated** → don't truncate, or wrap. A `title` holding the rest of a ticket subject is a truncation you decided you couldn't live with, admitted in the least accessible place available.
 
 `title` on a plain `<a>` that duplicates its own visible text is harmless and not worth removing. `title` carrying the *only* copy of something is a defect.
