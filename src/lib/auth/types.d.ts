@@ -19,5 +19,7 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
   interface JWT {
     isAdmin?: boolean;
+    /** `password`, or the sign-in connector the session was signed in with. */
+    authMethod?: string;
   }
 }

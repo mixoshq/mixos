@@ -36,7 +36,9 @@
  * App v1 gained an optional `search` after 0.10.0
  * (docs/plans/20261121_1400-global-search.md), where that step was missed:
  * `since` stayed at 0.8.0 through the release, and was set afterwards, by hand,
- * to 0.11.0, the release that first read it.
+ * to 0.11.0, the release that first read it. Connector v1 gained an optional
+ * `signIn` after 0.12.0 (docs/plans/20261201_2048-sign-in-options.md), with
+ * `since` set back to "unreleased" by hand.
  */
 
 import fs from "node:fs";

@@ -349,8 +349,9 @@ export interface SidebarItem {
 // Platform hook signatures
 // ============================================================
 
-// Every core hook is a filter: the brand hooks. An action is always an app's
-// own, `<slug>:<name>`.
+// The core filters an app may register on: the brand hooks. The platform's
+// events are `CoreActionMap`, and the provider hooks, which only the platform
+// registers on, are `PlatformFilterHookMap`.
 export interface FilterHookMap {
   // The brand hooks are BOUNDED: the platform re-validates every result and
   // keeps the previous value when one is not acceptable. They count only when
@@ -366,6 +367,112 @@ export interface FilterHookMap {
 }
 
 // ============================================================
+// The platform's events (core actions)
+// ============================================================
+
+/** How someone signed in: `password`, or the name of a sign-in connector. */
+export type SignInMethod = string;
+
+/**
+ * Why a sign-in was refused. `bad-credentials` covers an unknown email and a
+ * wrong password alike, so a listener never learns whether an account exists.
+ */
+export type SignInFailureReason =
+  | "bad-credentials"
+  | "rate-limited"
+  | "no-account"
+  | "email-not-verified"
+  | "not-allowed"
+  | "identity-in-use"
+  | "two-factor-failed"
+  | "provider-error";
+
+/**
+ * Core actions and what each is fired with. The platform fires them, from the
+ * place the thing actually happens, so no path can skip them; an app listens
+ * (`hooks.addAction("user-login", …)` in its `hooks.ts`) and can never fire
+ * one, so a listener can believe what it hears. Listeners run after the
+ * response, each on its own: one that throws or hangs doesn't hold up or
+ * break the sign-in, or any other listener.
+ *
+ * No payload carries a password, a token, a code, a provider profile or an
+ * email someone typed.
+ */
+export interface CoreActionMap {
+  /** Someone signed in. `isNewUser` when this sign-in created the account. */
+  "user-login": { userId: string; method: SignInMethod; isNewUser: boolean };
+  /** A sign-in was refused. No user: the attempt may name nobody. */
+  "user-login-failed": { method: SignInMethod; reason: SignInFailureReason };
+  "user-logout": { userId: string };
+  /** An account was created: by an admin, or by a first sign-in with a provider. */
+  "user-created": { userId: string; via: "admin" | SignInMethod };
+  "user-identity-linked": { userId: string; provider: string };
+  "user-identity-unlinked": { userId: string; provider: string; by: "self" | "admin" };
+  "user-two-factor-enabled": { userId: string; method: string };
+  "user-two-factor-disabled": { userId: string; method: string; by: "self" | "admin" };
+}
+
+// ============================================================
+// Provider hooks (platform only)
+// ============================================================
+
+/**
+ * A way to sign in, as the `sign-in-providers` hook carries it. Only the
+ * platform registers on that hook: the built-in password, and each connector
+ * that declares `signIn` (src/lib/auth/providers.ts). Whether one is offered
+ * is the admin's choice on Admin > Configuration.
+ */
+export interface SignInProvider {
+  /** `password`, or the connector's name, which is also its Auth.js provider id. */
+  id: string;
+  label: string;
+  kind: "password" | "oauth";
+  /** The connector's icon URL, for an `oauth` provider that ships one. */
+  icon?: string;
+}
+
+/** Who a second factor is being set up or checked for. */
+export interface TwoFactorSubject {
+  id: string;
+  email: string;
+}
+
+/** What setting up a second factor shows the person. */
+export interface TwoFactorEnrollment {
+  /** Kept by the platform (sealed, then encrypted) until the first code checks out. */
+  secret: string;
+  /** For an authenticator app: the `otpauth://` link the QR code carries. */
+  uri?: string;
+  /** The key, formatted to type by hand. */
+  manualKey?: string;
+}
+
+/**
+ * A second factor, as the `two-factor-providers` hook carries it. The platform
+ * registers the authenticator app (src/lib/auth/two-factor/provider.ts).
+ */
+export interface TwoFactorProvider {
+  id: string;
+  label: string;
+  /** One sentence for the person setting it up. */
+  description: string;
+  /** Start setting it up: a new secret, and how the person takes it. */
+  enroll(subject: TwoFactorSubject, issuer: string): Promise<TwoFactorEnrollment> | TwoFactorEnrollment;
+  /**
+   * Check a code against a secret. Returns the step it was valid for (a
+   * number that only increases), or null. `after` is the last step accepted,
+   * so the same code can't be used twice.
+   */
+  verify(secret: string, code: string, after: number | null): Promise<number | null> | number | null;
+}
+
+/** The filters only the platform registers on (`PLATFORM_HOOKS` in ./scope.ts). */
+export interface PlatformFilterHookMap {
+  "sign-in-providers": (providers: SignInProvider[]) => SignInProvider[] | Promise<SignInProvider[]>;
+  "two-factor-providers": (providers: TwoFactorProvider[]) => TwoFactorProvider[] | Promise<TwoFactorProvider[]>;
+}
+
+// ============================================================
 // Hook callback types
 // ============================================================
 
@@ -377,7 +484,15 @@ export type FilterCallback = (value: unknown, ...args: unknown[]) => unknown | P
 // ============================================================
 
 export interface HookRegistrar {
-  /** Register a callback for an action hook */
+  /**
+   * Listen to one of the platform's events (`CoreActionMap`), or to an app's
+   * action. Core events run after the response; see `CoreActionMap`.
+   */
+  addAction<K extends keyof CoreActionMap>(
+    hookName: K,
+    callback: (payload: CoreActionMap[K]) => void | Promise<void>,
+    priority?: number
+  ): void;
   addAction(
     hookName: string,
     callback: ActionCallback,

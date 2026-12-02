@@ -734,6 +734,12 @@ export abstract class HttpConnector implements BaseConnector {
   protected async authHeaders(): Promise<Record<string, string>> {
     const { strategy, in: where = "bearer", name, prefix } = this.auth;
 
+    // A sign-in connector the platform initialized for one sign-in
+    // (src/lib/auth/providers.ts): `signInIdentity()` reads the provider's
+    // API as the person who just signed in, with that sign-in's own token.
+    const signInToken = this.manifest?.signIn ? this.credentials[TOKEN_KEYS.access] : undefined;
+    if (signInToken) return { authorization: `Bearer ${signInToken}` };
+
     if (
       strategy === "oauth2_client_credentials" ||
       strategy === "oauth2_authorization_code"

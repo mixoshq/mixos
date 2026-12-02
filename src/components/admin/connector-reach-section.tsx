@@ -22,7 +22,7 @@ import AppCredentialsPanel, { OWN_STATE_LABEL, type AppCredentialActions } from 
 import AppLimitsPanel, { type SetAppLimits } from "./app-limits-panel";
 
 /**
- * The Details tab's Reach section: every app that declares this connector,
+ * The connector dialog's Apps tab: every app that declares this connector,
  * whether it runs, what MixOS lets it call, and what it called in the last
  * 30 days. The answer to "if one of these apps were compromised, what could it
  * do with this connector?", and to "which apps does a change here affect?".

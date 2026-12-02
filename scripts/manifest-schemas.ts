@@ -1415,6 +1415,75 @@ const connectorHttpSchema = z.strictObject({
   pagination: connectorPaginationSchema.optional(),
 });
 
+/**
+ * The connector signs people in to MixOS: "Continue with <label>" on the
+ * sign-in page, once an admin turns it on at Admin > Configuration. See
+ * docs/connectors/sign-in.md.
+ *
+ * Identity only. Auth.js runs the round trip (state, PKCE, and for OIDC the
+ * nonce and the ID token's signature and claims) with the client id and
+ * secret an admin saved in `credentialFields`; the provider's tokens are
+ * dropped once the person is known. A connector that also reads data is a
+ * second connector, with its own grant and its own consent.
+ */
+const httpsUrlSchema = z
+  .url()
+  .refine((v) => v.startsWith("https://"), "must be an https:// URL");
+
+const OIDC_SIGN_IN_SCOPES = new Set(["openid", "email", "profile"]);
+
+export const connectorSignInSchema = z
+  .strictObject({
+    /** The provider's name on the button: "Continue with GitHub". Plain text. */
+    label: z.string().min(1).max(40),
+    /**
+     * `oidc`: the profile is the verified ID token (`sub`, `email`,
+     * `email_verified`, `name`). `oauth2`: the connector's `signInIdentity()`
+     * reads it from the provider's API with the sign-in's access token.
+     */
+    protocol: z.enum(["oidc", "oauth2"]),
+    /** oidc: the issuer; its discovery document gives every endpoint. */
+    issuer: httpsUrlSchema.optional(),
+    /** oauth2: the authorization endpoint. */
+    authorizeUrl: httpsUrlSchema.optional(),
+    /** oauth2: the token endpoint. */
+    tokenUrl: httpsUrlSchema.optional(),
+    /** What sign-in asks for. For oidc, `openid` and at most `email` and `profile`. */
+    scopes: z.array(z.string().min(1).max(200)).min(1).max(20),
+  })
+  .superRefine((s, ctx) => {
+    if (s.protocol === "oidc") {
+      if (!s.issuer) ctx.addIssue({ code: "custom", message: 'oidc needs "issuer"', path: ["issuer"] });
+      if (s.authorizeUrl || s.tokenUrl) {
+        ctx.addIssue({
+          code: "custom",
+          message: "oidc reads its endpoints from the issuer's discovery document; remove authorizeUrl and tokenUrl",
+          path: ["protocol"],
+        });
+      }
+      if (!s.scopes.includes("openid")) {
+        ctx.addIssue({ code: "custom", message: 'oidc scopes must include "openid"', path: ["scopes"] });
+      }
+      const extra = s.scopes.filter((scope) => !OIDC_SIGN_IN_SCOPES.has(scope));
+      if (extra.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `signing in needs only openid, email and profile; ${extra.join(", ")} would ask people for more ` +
+            "than who they are. Data access belongs to a separate connector.",
+          path: ["scopes"],
+        });
+      }
+    } else {
+      if (!s.authorizeUrl) ctx.addIssue({ code: "custom", message: 'oauth2 needs "authorizeUrl"', path: ["authorizeUrl"] });
+      if (!s.tokenUrl) ctx.addIssue({ code: "custom", message: 'oauth2 needs "tokenUrl"', path: ["tokenUrl"] });
+      if (s.issuer) ctx.addIssue({ code: "custom", message: '"issuer" is for oidc', path: ["issuer"] });
+    }
+  });
+
+/** The credential keys a sign-in connector's client id and secret are saved under. */
+export const SIGN_IN_CREDENTIAL_KEYS = ["clientId", "clientSecret"] as const;
+
 const connectorWebhookSchema = z.strictObject({
   algorithm: z.enum(["hmac-sha256", "hmac-sha1"]),
   signatureHeader: z.string().min(1),
@@ -1691,6 +1760,7 @@ export const RawConnectorManifestSchema = z
     auth: connectorAuthSchema.optional(),
     http: connectorHttpSchema.optional(),
     webhook: connectorWebhookSchema.optional(),
+    signIn: connectorSignInSchema.optional(),
   })
   .superRefine((m, ctx) => {
     // Per-user credentials only mean something for a flow where each person can
@@ -1715,16 +1785,18 @@ export const RawConnectorManifestSchema = z
       (s) => s.showRedirectUri,
     );
     const isThreeLegged = m.auth?.strategy === "oauth2_authorization_code";
-    if (redirectSteps.length > 0 && !isThreeLegged) {
+    // A sign-in connector has a redirect URI too: Auth.js's callback for it.
+    const hasRedirect = isThreeLegged || m.signIn !== undefined;
+    if (redirectSteps.length > 0 && !hasRedirect) {
       ctx.addIssue({
         code: "custom",
         message:
           "showRedirectUri is only meaningful for auth.strategy " +
-          `"oauth2_authorization_code"; this connector uses "${m.auth?.strategy ?? "none"}".`,
+          `"oauth2_authorization_code" or a connector that declares "signIn"; this connector uses "${m.auth?.strategy ?? "none"}".`,
         path: ["setup", "steps"],
       });
     }
-    if (isThreeLegged && m.setup && redirectSteps.length !== 1) {
+    if (hasRedirect && m.setup && redirectSteps.length !== 1) {
       ctx.addIssue({
         code: "custom",
         message:
@@ -1732,6 +1804,47 @@ export const RawConnectorManifestSchema = z
           "A three-legged connector cannot be configured without registering the redirect URI upstream.",
         path: ["setup", "steps"],
       });
+    }
+
+    // Signing in is the connector's whole job: it reads no data, so it
+    // authenticates as nothing (the sign-in's own tokens are the platform's,
+    // and are dropped once the person is known), and its client id and secret
+    // are fields an admin fills in under the names the platform reads.
+    if (m.signIn) {
+      if ((m.auth?.strategy ?? "none") !== "none") {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `a connector that declares "signIn" signs people in and reads no data, so auth.strategy must be "none" ` +
+            `(this one is "${m.auth?.strategy}"). Put data access in a connector of its own.`,
+          path: ["signIn"],
+        });
+      }
+      if (m.userScoped || m.webhook) {
+        ctx.addIssue({
+          code: "custom",
+          message: `a connector that declares "signIn" can't also be userScoped or take webhooks.`,
+          path: ["signIn"],
+        });
+      }
+      const keys = new Set((m.credentialFields ?? []).map((f) => f.key));
+      const missing = SIGN_IN_CREDENTIAL_KEYS.filter((k) => !keys.has(k));
+      if (missing.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `a connector that declares "signIn" needs credentialFields named ${SIGN_IN_CREDENTIAL_KEYS.join(" and ")}, ` +
+            `which the platform hands Auth.js. Missing: ${missing.join(", ")}.`,
+          path: ["credentialFields"],
+        });
+      }
+      if ((m.telemetry ?? []).some((t) => t.mutates)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `a connector that declares "signIn" changes nothing upstream; remove "mutates".`,
+          path: ["telemetry"],
+        });
+      }
     }
 
     // A connector that declares no credential fields asks for nothing, and the

@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import {
   adminUpdateProfile,
   adminSetPassword,
+  adminResetTwoFactor,
   adminSetIsAdmin,
   getUserActivity,
 } from "@/lib/admin/user-actions";
@@ -123,6 +124,8 @@ function describeAction(row: AdminAuditRow): string {
       return "Admin access removed";
     case "user.password.set":
       return "Password reset by an admin";
+    case "user.two_factor.reset":
+      return "Two-factor authentication reset by an admin";
     case "user.profile.update":
       return row.details.emailChanged
         ? `Email changed${
@@ -171,6 +174,10 @@ export default function UserDialog({
   );
   const [adminState, adminAction, adminPending] = useActionState(
     adminSetIsAdmin,
+    INITIAL_ACCOUNT_STATE,
+  );
+  const [factorState, factorAction, factorPending] = useActionState(
+    adminResetTwoFactor,
     INITIAL_ACCOUNT_STATE,
   );
 
@@ -420,6 +427,31 @@ export default function UserDialog({
                 </Button>
               </div>
             </form>
+
+            <div className="space-y-3 border-t border-border pt-5">
+              <SectionHeading>Reset two-factor authentication</SectionHeading>
+              <p className="text-sm text-muted-foreground">
+                For someone who lost the phone their authenticator app was on. It
+                removes the app from {user.display_name}&apos;s account; if a
+                second factor is required of them, they set up a new one the next
+                time they sign in with a password.
+              </p>
+              <form action={factorAction} className="space-y-3">
+                <input type="hidden" name="userId" value={user.id} />
+                <Banner state={factorState} />
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    size="sm"
+                    busy={factorPending}
+                    busyLabel="Resetting…"
+                  >
+                    Reset two-factor
+                  </Button>
+                </div>
+              </form>
+            </div>
           </section>
         )}
 

@@ -72,8 +72,8 @@ them in `credentialFields`, and never read them from a connector method.
 ## An app's own credentials
 
 A tenant connector's credentials are shared by every app that declares it. An
-admin can give one app its own instead, from that app's row in the Reach
-section of the connector's Details tab (**Give it its own credentials…**): a
+admin can give one app its own instead, from that app's row on the
+connector's Apps tab (**Give it its own credentials…**): a
 narrower API key, or, for OAuth, a client and a grant of its own, connected
 with **Connect its account**. That app then reaches the provider with those,
 everywhere its code uses the connector, and every other app keeps the shared
@@ -127,6 +127,14 @@ Disabling keeps the credentials, and each person's grant for a user-scoped
 connector, so enabling needs nothing entered again. It doesn't make a leaked
 credential safe: if you suspect a leak, revoke the credential at the provider,
 then enter a new one here.
+
+A disabled connector has no Configure dialog until it is enabled. Its tile
+offers **Reset** instead, once it holds a setup: after asking, it deletes the
+saved credentials, the deployment's grant, the record of when it was last
+verified and that grant's scope snapshot, so enabling it starts the setup
+again from the first step. Each person's own connection to a user-scoped
+connector, and any app's own credentials, stay. Reset is refused while the
+connector is enabled, and recorded in the audit log as `connector.reset`.
 
 ---
 

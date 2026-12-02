@@ -56,7 +56,6 @@ async function loadPlatform() {
     ...(await import("./config")),
     ...(await import("./observed")),
     ...(await import("./reach")),
-    ...(await import("./writable-admin")),
     ...(await import("@/lib/apps/access")),
     ...(await import("@/lib/apps/context")),
     platformSql: (await import("@/lib/db/client")).sql,
@@ -152,9 +151,11 @@ describe("Reach", { skip }, () => {
       returning id, email
     `;
     await p.saveConnectorConfig(KEYED, { apiKey: "key-1" }, user.id);
-    await p.setConnectorChanges(KEYED, true, { id: user.id, email: user.email });
-    // Allowed, then read-only again below, so the refused write is refused by Allow changes.
-    await p.setConnectorChanges(KEYED, false, { id: user.id, email: user.email });
+    // An admin took the writer's writes away, so its write below is refused.
+    await sql`
+      insert into public.connector_app_access (connector_name, app_slug, writes, methods)
+      values (${KEYED}, ${WRITER}, 'deny', null)
+    `;
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -186,12 +187,12 @@ describe("Reach", { skip }, () => {
 
     const writer = await connectorsOf(WRITER);
     await writer.listItems();
-    // Read-only: the facade refuses it before the connector is called, and
+    // Limited: the facade refuses it before the connector is called, and
     // records it as refused (src/lib/apps/detection.ts).
     await assert.rejects(
       async () => writer.createItem({ name: "x" }),
       (err: { category?: string; userMessage?: string }) =>
-        err.category === "forbidden" && /read-only here/.test(err.userMessage ?? ""),
+        err.category === "forbidden" && /an administrator limited what it may call/.test(err.userMessage ?? ""),
     );
     await settled(5);
 

@@ -294,5 +294,17 @@ export function createRemoteConnector(name: string): BaseConnector {
       configurable: false,
     });
   }
+  if (manifest?.signIn?.protocol === "oauth2") {
+    // The platform's profile read for a sign-in (src/lib/auth/providers.ts),
+    // never an app's: the facade apps get lists only the declared methods.
+    Object.defineProperty(Declared.prototype, "signInIdentity", {
+      value: function (this: RemoteConnector) {
+        return this[RUN]("method", "signInIdentity", { args: [] });
+      },
+      writable: false,
+      enumerable: false,
+      configurable: false,
+    });
+  }
   return new Declared(name);
 }

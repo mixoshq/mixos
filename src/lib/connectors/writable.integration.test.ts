@@ -3,9 +3,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * Allow changes, against a real database: where it is kept, who allowed it,
- * the activation gate, and the two keys a write needs in a real app context —
- * the app's entry asking for "write", and an admin's Allow changes.
+ * Writes, against a real database, with no install-wide read-only switch: an
+ * app whose entry asks for "write" writes in a real app context, one that
+ * only reads never does, and the activation gate holds neither.
  *
  * Skipped unless MIXOS_TEST_DATABASE_URL names a server this may create and
  * drop a database on. The database's name ends in this run's own suffix, and
@@ -39,10 +39,7 @@ const database = `mixos_writable_${run}`;
 
 /** API key; `listItems` reads and `createItem` changes data. */
 const KEYED = "_template";
-/** The same connector with its write taken out: nothing to allow. */
-const READS = `reads-${run}`;
 const WRITER = `writer-${run}`;
-const WRITER_NAME = "Writer";
 const READER = `reader-${run}`;
 
 async function loadPlatform() {
@@ -51,9 +48,7 @@ async function loadPlatform() {
     ...(await import("@/generated/connector-loaders")),
     ...(await import("@/generated/app-registry")),
     ...(await import("./writable")),
-    ...(await import("./writable-admin")),
     ...(await import("./write-policy")),
-    ...(await import("./switch-keys")),
     ...(await import("./config")),
     ...(await import("@/lib/apps/context")),
     ...(await import("@/lib/apps/connector-reach")),
@@ -103,21 +98,10 @@ function upstream() {
   }) as typeof fetch;
 }
 
-describe("Allow changes", { skip }, () => {
+describe("Writes", { skip }, () => {
   let admin: Sql;
   let sql: Sql;
   let p: Awaited<ReturnType<typeof loadPlatform>>;
-  let actor: { id: string; email: string };
-
-  async function audited(action: string, targetId: string) {
-    const rows = await sql`
-      select actor_id, actor_email, target_type, target_id, details
-      from public.admin_audit_log
-      where action = ${action} and target_id = ${targetId}
-      order by created_at
-    `;
-    return rows.map((r) => ({ ...r }));
-  }
 
   const connectorsOf = async (slug: string) =>
     (await quietly(() => p.buildSystemAppContext(slug))).connectors[KEYED] as Keyed;
@@ -136,15 +120,9 @@ describe("Allow changes", { skip }, () => {
     process.env.NEXTAUTH_URL = "https://mixos.test";
     p = await loadPlatform();
 
-    const keyed = manifestOf(KEYED);
-    p.connectorRegistry.push(keyed, {
-      ...keyed,
-      name: READS,
-      telemetry: keyed.telemetry.filter((t) => !t.mutates),
-    });
+    p.connectorRegistry.push(manifestOf(KEYED));
     // A template isn't registered, so the generator gives it no loader either:
-    // filed here as its registry entry is, under the same key. READS is never
-    // constructed, only switched, so it needs none.
+    // filed here as its registry entry is, under the same key.
     p.connectorLoaders[`${KEYED}/index`] = () => import("@connectors/_template/index");
     const base = p.appRegistry[0];
     assert.ok(base, "the registry needs one app to copy a manifest shape from");
@@ -163,15 +141,14 @@ describe("Allow changes", { skip }, () => {
         consumes: [],
         telemetry: [],
       }) as AppManifest;
-    p.appRegistry.push(app(WRITER, WRITER_NAME, "write"), app(READER, "Reader", "read"));
+    p.appRegistry.push(app(WRITER, "Writer", "write"), app(READER, "Reader", "read"));
 
     const [user] = await sql`
       insert into public.users (email, display_name, is_admin)
       values (${`admin-${run}@mixos.test`}, 'Admin', true)
       returning id, email
     `;
-    actor = { id: user.id, email: user.email };
-    await p.saveConnectorConfig(KEYED, { apiKey: "key-1" }, actor.id);
+    await p.saveConnectorConfig(KEYED, { apiKey: "key-1" }, user.id);
   });
 
   afterEach(() => {
@@ -187,70 +164,24 @@ describe("Allow changes", { skip }, () => {
     }
   });
 
-  test("read-only is no row; Allow changes is a row holding when, audited with what it unlocks and who asked", async () => {
-    const key = p.connectorWritableKey(KEYED);
-    const row = async () => (await sql`select value from public.platform_settings where key = ${key}`)[0];
-    assert.equal(await p.isConnectorWritable(KEYED), false);
-    assert.equal(await row(), undefined);
-
-    await p.setConnectorChanges(KEYED, true, actor);
-    assert.equal(await p.isConnectorWritable(KEYED), true);
-    assert.ok(Number.isFinite(Date.parse((await row())?.value)));
-    await p.setConnectorChanges(KEYED, false, actor);
-    assert.equal(await row(), undefined);
-
-    const details = { methods: ["createItem"], neededBy: [WRITER_NAME] };
-    const by = { actor_id: actor.id, actor_email: actor.email, target_type: "connector", target_id: KEYED };
-    assert.deepEqual(await audited("connector.allow-changes", KEYED), [{ ...by, details }]);
-    assert.deepEqual(await audited("connector.disallow-changes", KEYED), [{ ...by, details }]);
-
-    await assert.rejects(p.setConnectorChanges(READS, true, actor), /has no method that changes data/);
-    assert.equal(await p.isConnectorWritable(READS), false);
-  });
-
-  test("a write needs both keys: the app asking, and an admin allowing", async () => {
+  test("the app asking is what lets it write; an app that only reads never writes", async () => {
     upstream();
-    // Asked, not allowed: refused before anything is sent, for an admin to fix.
     const writer = await connectorsOf(WRITER);
     assert.deepEqual(await writer.listItems(), [{ id: "1", name: "old" }]);
-    assert.throws(
-      () => writer.createItem({ name: "new" }),
-      (err: unknown) => err instanceof p.ConnectorChangesNotAllowedError && err.category === "forbidden",
-    );
-    assert.deepEqual(sent, ["GET https://api.example.com/items?limit=100"]);
+    assert.deepEqual(await writer.createItem({ name: "new" }), { id: "2", name: "new" });
+    assert.deepEqual(sent, ["GET https://api.example.com/items?limit=100", "POST https://api.example.com/items"]);
 
-    // Asked and allowed: it writes.
-    await p.setConnectorWritable(KEYED, true);
-    try {
-      sent = [];
-      const allowed = await connectorsOf(WRITER);
-      assert.deepEqual(await allowed.createItem({ name: "new" }), { id: "2", name: "new" });
-      assert.deepEqual(sent, ["POST https://api.example.com/items"]);
-
-      // Allowed, not asked: the reader never writes, and never reaches around.
-      sent = [];
-      const reader = await connectorsOf(READER);
-      assert.throws(() => reader.createItem({ name: "new" }), p.ConnectorUseError);
-      assert.throws(() => reader.request("/items", { method: "DELETE" }), p.ConnectorUseError);
-      assert.throws(() => allowed.request("/items", { method: "DELETE" }), p.ConnectorUseError);
-      assert.deepEqual(sent, []);
-    } finally {
-      await p.setConnectorWritable(KEYED, false);
-    }
+    // Not asked: the reader never writes, and neither reaches around.
+    sent = [];
+    const reader = await connectorsOf(READER);
+    assert.throws(() => reader.createItem({ name: "new" }), p.ConnectorUseError);
+    assert.throws(() => reader.request("/items", { method: "DELETE" }), p.ConnectorUseError);
+    assert.throws(() => writer.request("/items", { method: "DELETE" }), p.ConnectorUseError);
+    assert.deepEqual(sent, []);
   });
 
-  test("the activation gate holds an app that writes until changes are allowed, and not one that reads", async () => {
-    assert.deepEqual(await p.getMissingTenantConfigConnectors(WRITER), [
-      { name: KEYED, displayName: manifestOf(KEYED).displayName, state: "read-only" },
-    ]);
+  test("the activation gate holds neither an app that writes nor one that reads", async () => {
+    assert.deepEqual(await p.getMissingTenantConfigConnectors(WRITER), []);
     assert.deepEqual(await p.getMissingTenantConfigConnectors(READER), []);
-    assert.equal(p.missingConnectorSteps(await p.getMissingTenantConfigConnectors(WRITER)), "Allow changes in Template Connector");
-
-    await p.setConnectorWritable(KEYED, true);
-    try {
-      assert.deepEqual(await p.getMissingTenantConfigConnectors(WRITER), []);
-    } finally {
-      await p.setConnectorWritable(KEYED, false);
-    }
   });
 });

@@ -526,6 +526,51 @@
         "secretKey"
       ],
       "additionalProperties": false
+    },
+    "signIn": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "oidc",
+            "oauth2"
+          ]
+        },
+        "issuer": {
+          "type": "string",
+          "format": "uri"
+        },
+        "authorizeUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "tokenUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "scopes": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "label",
+        "protocol",
+        "scopes"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
