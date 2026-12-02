@@ -218,3 +218,68 @@ test("listeners still run in priority order across apps", async () => {
   await sys.applyFilters("brand-name", "Acme");
   assert.deepEqual(order, ["b:5", "platform:10", "a:20"]);
 });
+
+// ── the platform's events and provider hooks ────────────────────────────────
+
+test("an app listens to a core event but can't fire one", async () => {
+  const { sys } = system(["crm"]);
+  const app = sys.createRegistrar("crm", { entrypoint: true });
+  const heard: unknown[] = [];
+  app.addAction("user-login", (payload) => {
+    heard.push(payload);
+  });
+  await assert.rejects(app.doAction("user-login", { userId: "u1", method: "password", isNewUser: false }), isConsentError);
+  assert.deepEqual(heard, [], "the refused fire reached nobody");
+
+  await sys.notify("user-login", { userId: "u1", method: "password", isNewUser: false });
+  assert.deepEqual(heard, [{ userId: "u1", method: "password", isNewUser: false }]);
+});
+
+test("an app can't register on or fire a provider hook", async () => {
+  const { sys } = system(["crm"]);
+  const app = sys.createRegistrar("crm", { entrypoint: true });
+  assert.throws(() => app.addFilter("sign-in-providers", (v: unknown) => v), isConsentError);
+  assert.throws(() => app.addFilter("two-factor-providers", (v: unknown) => v), isConsentError);
+  await assert.rejects(app.applyFilters("sign-in-providers", []), isConsentError);
+  // The platform registers unattributed.
+  sys.addFilter("sign-in-providers", (v: unknown[]) => [...v, { id: "password" }]);
+  assert.deepEqual(await sys.applyFilters("sign-in-providers", []), [{ id: "password" }]);
+});
+
+test("notify runs every listener even when one throws or hangs", async () => {
+  const { sys } = system(["a", "b", "c"]);
+  const heard: string[] = [];
+  sys.createRegistrar("a", { entrypoint: true }).addAction("user-logout", () => {
+    throw new Error("boom");
+  });
+  sys.createRegistrar("b", { entrypoint: true }).addAction("user-logout", () => new Promise(() => {}));
+  sys.createRegistrar("c", { entrypoint: true }).addAction("user-logout", () => {
+    heard.push("c");
+  });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const started = Date.now();
+    await sys.notify("user-logout", { userId: "u1" }, 50);
+    assert.ok(Date.now() - started < 1_000, "the hanging listener was left behind");
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(heard, ["c"]);
+});
+
+test("notify skips an inactive app, and an app's listener not made in its hooks.ts", async () => {
+  const { sys } = system(["on"]);
+  const heard: string[] = [];
+  sys.createRegistrar("on", { entrypoint: true }).addAction("user-created", () => void heard.push("on"));
+  sys.createRegistrar("off", { entrypoint: true }).addAction("user-created", () => void heard.push("off"));
+  sys.createRegistrar("on").addAction("user-created", () => void heard.push("per-request"));
+  await sys.notify("user-created", { userId: "u1", via: "admin" });
+  assert.deepEqual(heard, ["on"]);
+});
+
+test("notify is for the platform's events only", async () => {
+  const { sys } = system();
+  await assert.rejects(sys.notify("crm:ready", {}), isConsentError);
+  await assert.rejects(sys.notify("brand-name", {}), isConsentError);
+});

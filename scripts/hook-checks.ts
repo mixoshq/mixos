@@ -6,7 +6,7 @@ import fs from "fs";
 import path from "path";
 import * as ts from "typescript";
 import type { AppManifest, HookListen } from "../src/lib/apps/types";
-import { hookOwner, qualifyHookName } from "../src/lib/hooks/scope";
+import { CORE_ACTIONS, PLATFORM_HOOKS, hookOwner, qualifyHookName } from "../src/lib/hooks/scope";
 import { FatalManifestError } from "./manifest-errors";
 
 /**
@@ -141,7 +141,9 @@ export interface HookFinding {
  * Hold an app's literal hook calls to its own namespace and its `listensTo`.
  *
  * - Firing another app's hook. Only the app a hook belongs to can say its
- *   event happened.
+ *   event happened. The same for a core event (`user-login` and the rest).
+ * - Using a provider hook (`sign-in-providers`, `two-factor-providers`) at
+ *   all: the platform's alone.
  * - Listening to another app's hook without declaring it under `listensTo`.
  *   `validateHookWiring` then requires the emitter to allow each declaration,
  *   so both halves of the consent are checked.
@@ -158,6 +160,24 @@ export function checkHookNamespaces(
 ): HookFinding[] {
   const findings: HookFinding[] = [];
   for (const call of calls) {
+    if (PLATFORM_HOOKS.has(call.name)) {
+      findings.push({
+        file: call.file,
+        line: call.line,
+        why:
+          `uses "${call.name}", which only the platform registers on and fires. ` +
+          `A way to sign in is a connector that declares \`signIn\` (docs/connectors/sign-in.md).`,
+      });
+      continue;
+    }
+    if (call.kind === "fire" && CORE_ACTIONS.has(call.name)) {
+      findings.push({
+        file: call.file,
+        line: call.line,
+        why: `fires "${call.name}", one of the platform's events. Only the platform says it happened; an app listens to it.`,
+      });
+      continue;
+    }
     const owner = hookOwner(call.name);
     if (owner === null || owner === slug) continue;
     const hook = call.name.slice(owner.length + 1);

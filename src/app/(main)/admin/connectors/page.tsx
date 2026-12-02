@@ -39,6 +39,7 @@ import { setConnectorEnabled } from "@/lib/connectors/switch-admin";
 import { getWritableConnectors } from "@/lib/connectors/writable";
 import { setConnectorChanges } from "@/lib/connectors/writable-admin";
 import { TOKEN_KEYS, redirectUriFor } from "@/lib/connectors/oauth";
+import { signInRedirectUriFor } from "@/lib/auth/redirect";
 import { runConnectorTest } from "@/lib/connectors/test-connection";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
 import ConnectorRegistryList from "@/components/admin/connector-registry-list";
@@ -226,7 +227,16 @@ export default async function ConnectorsAdminPage({
       }
 
       if (c.auth?.strategy !== "oauth2_authorization_code") {
+        let signInRedirectUri: string | null = null;
+        if (c.signIn) {
+          try {
+            signInRedirectUri = signInRedirectUriFor(c.name);
+          } catch {
+            // No configured origin: the dialog says to set NEXTAUTH_URL.
+          }
+        }
         return {
+          signInRedirectUri,
           ...c,
           state,
           verification,

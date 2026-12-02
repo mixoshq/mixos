@@ -221,3 +221,28 @@ test("a declared listener the emitter allows, by name or by \"*\", passes", () =
     ]),
   ]);
 });
+
+// ── the platform's events and provider hooks ────────────────────────────────
+
+test("listening to a core event is fine; firing one is a finding", () => {
+  const { findings } = check("audit", {
+    "hooks.ts": entrypoint(
+      `  hooks.addAction("user-login", (e) => e);\n  hooks.doAction("user-login", { userId: "x" });`,
+    ),
+  });
+  assert.deepEqual(
+    lines(findings).map((l) => l.split(",")[0]),
+    ['hooks.ts:3 fires "user-login"'],
+  );
+});
+
+test("a provider hook is a finding whether listened to or fired", () => {
+  const { findings } = check("sso", {
+    "hooks.ts": entrypoint(
+      `  hooks.addFilter("sign-in-providers", (p) => p);\n  hooks.applyFilters("two-factor-providers", []);`,
+    ),
+  });
+  assert.equal(findings.length, 2);
+  assert.match(lines(findings)[0], /^hooks\.ts:2 uses "sign-in-providers", which only the platform/);
+  assert.match(lines(findings)[1], /^hooks\.ts:3 uses "two-factor-providers"/);
+});

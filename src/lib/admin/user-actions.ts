@@ -33,6 +33,8 @@ import {
 import { hashPassword } from "@/lib/auth/password";
 import { recheckOwnPassword, RECHECK_LIMITED_MESSAGE } from "@/lib/auth/recheck-limit";
 import { revokeUserSessions } from "@/lib/auth/revocation";
+import { deleteFactor } from "@/lib/auth/two-factor/store";
+import { emitCoreEvent } from "@/lib/hooks/core-events";
 import {
   recordAdminAction,
   readAdminAuditLogForTarget,
@@ -159,6 +161,7 @@ export async function adminCreateUser(
         details: { email, isAdmin: makeAdmin },
       },
     );
+    emitCoreEvent("user-created", { userId: created.id, via: "admin" });
 
     revalidateUsers();
     return {
@@ -299,6 +302,39 @@ export async function adminUpdateProfile(
  * instead. That is the standard shape for credential takeover, and it is what
  * makes a borrowed unlocked laptop insufficient to seize another account.
  */
+/**
+ * Remove someone's second factor, for a person who lost the phone it was on.
+ * Their next password sign-in asks them to set one up again when the policy
+ * requires it (Admin > Configuration), and signs them straight in when it
+ * doesn't. Their sessions are left alone: a lost phone isn't a stolen
+ * session, and "Sign out" is beside this when it is.
+ */
+export async function adminResetTwoFactor(
+  _prev: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  try {
+    const userId = String(formData.get("userId") ?? "");
+    if (!userId) return { error: "No user specified.", success: null };
+    const { actor, target } = await resolveActorAndTarget(userId);
+    if (!target) return { error: "User not found.", success: null };
+
+    const method = await deleteFactor(target.id);
+    if (!method) {
+      return { error: `${target.display_name} doesn't have two-factor authentication set up.`, success: null };
+    }
+    await recordAdminAction(
+      { id: actor.id, email: actor.email },
+      { action: "user.two_factor.reset", targetType: "user", targetId: target.id, details: { method } },
+    );
+    emitCoreEvent("user-two-factor-disabled", { userId: target.id, method, by: "admin" });
+    revalidateUsers();
+    return { error: null, success: `${target.display_name}'s two-factor authentication was reset.` };
+  } catch (err) {
+    return { error: safeErrorMessage(err, "Failed to reset two-factor authentication."), success: null };
+  }
+}
+
 export async function adminSetPassword(
   _prev: AccountActionState,
   formData: FormData,

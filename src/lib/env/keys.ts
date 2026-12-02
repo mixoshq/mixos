@@ -73,9 +73,9 @@ export const PLATFORM_KEYS = {
   userOauthEncryption: {
     env: "USER_OAUTH_ENCRYPTION_KEY",
     purpose:
-      "AES-256-GCM encryption of per-user OAuth grants in user_connector_oauth (userScoped connectors).",
+      "AES-256-GCM encryption of per-user OAuth grants in user_connector_oauth (userScoped connectors), and of second-factor secrets in user_two_factor.",
     rotationEffect:
-      "Every user's connector grant becomes undecryptable; each person must reconnect their own account.",
+      "Every user's connector grant becomes undecryptable; each person must reconnect their own account. Every second factor stops checking out; an admin resets each person's at Admin > Users.",
   },
   mcpToken: {
     env: "MCP_TOKEN_KEY",
