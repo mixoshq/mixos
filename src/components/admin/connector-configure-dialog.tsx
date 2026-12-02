@@ -32,7 +32,6 @@ import type {
 } from "@/lib/connectors/types";
 import type { ConnectorConfigState } from "@/lib/connectors/status";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
-import { describeDependents } from "@/lib/connectors/dependents";
 import {
   grantHoldsWriteScopes,
   isScopeRequested,
@@ -44,17 +43,16 @@ import ConnectorReachSection from "./connector-reach-section";
 import type { AppCredentialActions } from "./app-credentials-panel";
 import type { SetAppLimits } from "./app-limits-panel";
 
-type DialogTab = "details" | "configure" | "methods" | "scopes" | "logs";
+type DialogTab = "configure" | "apps" | "methods" | "scopes" | "logs";
 
 interface Props {
   connector: ConnectorWithStatus;
   open: boolean;
   onClose: () => void;
   /**
-   * Which tab to land on. "details" for a normal open; "configure" when the
-   * admin is mid-setup and did not choose to be here — coming back from the
-   * provider's consent screen, where being dropped on Details would read as
-   * having lost their place.
+   * Which tab to land on. "configure" for every open, the way back from the
+   * provider's consent screen included; "apps" on the way back from an app's
+   * own Connect, where `initialApp` opens that app's row.
    */
   initialTab?: DialogTab;
   /** Returns whether the connector now holds a usable credential set. */
@@ -622,7 +620,7 @@ export default function ConnectorConfigureDialog({
   connector,
   open,
   onClose,
-  initialTab = "details",
+  initialTab = "configure",
   configureAction,
   testAction,
   onRemove,
@@ -733,10 +731,6 @@ export default function ConnectorConfigureDialog({
         : null,
     null,
   );
-  const disabledText = useClientValue(() => {
-    const at = connector.disabledAt ? Date.parse(connector.disabledAt) : NaN;
-    return Number.isFinite(at) ? formatRelative(at) : null;
-  }, null);
 
   async function copyRedirectUri() {
     if (!oauth?.redirectUri) return;
@@ -1156,11 +1150,10 @@ export default function ConnectorConfigureDialog({
   const scopesUrl = connector.auth?.scopesUrl;
   /** A public API: no credential, so no permissions and no scope page. */
   const authenticates = (connector.auth?.strategy ?? "none") !== "none";
-  const dependentsText = describeDependents(connector.dependents);
 
   const tabs: Array<{ key: DialogTab; label: string }> = [
-    { key: "details", label: "Details" },
     { key: "configure", label: "Configure" },
+    { key: "apps", label: "Apps" },
     { key: "methods", label: "Methods" },
     { key: "scopes", label: "Scopes" },
     { key: "logs", label: "Usage Logs" },
@@ -1220,7 +1213,7 @@ export default function ConnectorConfigureDialog({
       /*
         What the connector's methods allow, from its manifest: nothing an
         admin sets. Only the read-only case is called out; one that can change
-        data says how on the Details and Methods tabs.
+        data says how in the Configure summary and on the Methods tab.
       */
       titleAside={
         writes.length === 0 ? <StatusPill tone="neutral">Read-Only</StatusPill> : undefined
@@ -1277,143 +1270,43 @@ export default function ConnectorConfigureDialog({
       }
     >
       <div className="space-y-4">
-        {tab === "details" && (
-          <div className="space-y-5">
-            {/*
-              First, because it changes what the rest of this dialog can do:
-              Connect and Verify are refused while it is off.
-            */}
-            {disabled && (
-              <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3">
-                <p className="text-sm font-medium text-foreground">
-                  Disabled{disabledText ? ` ${disabledText}` : ""}
-                </p>
-                <p className="mt-0.5 text-sm text-muted-foreground">
-                  Apps can&apos;t call it, and Connect and Verify are refused
-                  until it is enabled. Its credentials are kept.
-                  {connector.replacement &&
-                    " A different connector had this name before, so enabling it asks you to type its name."}
-                </p>
-              </div>
-            )}
-
-            {/*
-              The way in, and only while there is a way in to offer. Right
-              justified so the button lands where every other primary action in
-              this dialog does.
-            */}
-            {!credentialsSaved ? (
-              /*
-                Loud on purpose. Everything else on this tab describes a
-                connector that works; until it does, the only thing worth
-                looking at is the way to make it work — and the dependency
-                count says what is waiting on that.
-              */
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">
-                    Not configured yet
-                  </p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
-                    {dependentsText}
-                  </p>
-                </div>
-                <Button variant="primary" onClick={() => setTab("configure")}>
-                  Configure
-                </Button>
-              </div>
-            ) : (
-              <dl className="space-y-1 text-sm">
-                {configuredText && (
-                  <div className="flex flex-wrap gap-x-2">
-                    <dt className="text-muted-foreground">Configured</dt>
-                    <dd className="text-foreground">
-                      {configuredText}
-                      {verification.configuredBy
-                        ? ` by ${verification.configuredBy}`
-                        : ""}
-                    </dd>
-                  </div>
-                )}
-                {verified && verifiedText && (
-                  <div className="flex flex-wrap gap-x-2">
-                    <dt className="text-muted-foreground">Last verified</dt>
-                    <dd className="text-foreground">
-                      {verifiedText}
-                      {verification.detail ? ` — ${verification.detail}` : ""}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-            )}
-
-            {/* ── What apps can call ───────────────────────────────────────
-                How many methods, and how many change data: everything an app
-                can reach through this connector, and the only things. Each one,
-                with the scopes it needs, is on the Methods tab. */}
-            <section>
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                What apps can call
-              </h3>
-              <p className="mt-1 text-sm text-foreground">
-                Version {connector.version} ·{" "}
-                {connector.telemetry.length === 1
-                  ? "1 method"
-                  : `${connector.telemetry.length} methods`}
-                {writes.length > 0
-                  ? `, ${writes.length} of which ${writes.length === 1 ? "changes" : "change"} data.`
-                  : ", none of which changes data."}
-              </p>
-              {connector.telemetry.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setTab("methods")}
-                  className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 hover:no-underline"
-                >
-                  Show methods
-                </button>
-              )}
-            </section>
-
-            {/* ── Who can reach it ─────────────────────────────────────────
-                Every app that declares it, whether it runs, what MixOS lets
-                it call and what it called lately: what a change here
-                affects, and what one of them could do with it. Shown before
-                the credentials are saved too, since saving them is what
-                hands it to these apps. Last, because it lists every app:
-                the one-line sections above stay in view however many
-                there are. */}
-            <ConnectorReachSection
-              reach={connector.reach}
-              connectorName={connector.name}
-              observed={observed}
-              declaredWrites={writes.length}
-              disabled={disabled}
-              userScoped={connector.userScoped === true}
-              authenticates={authenticates}
-              writeGrantMissing={reconnectForWrites && connector.userScoped !== true}
-              ownCredentials={connector.ownCredentials}
-              ownCredentialsSetup={
-                connector.userScoped !== true && authenticates && appCredentialActions
-                  ? {
-                      displayName: connector.displayName,
-                      fields: connector.credentialFields,
-                      isOAuth,
-                      actions: appCredentialActions,
-                    }
-                  : undefined
-              }
-              initialApp={initialApp}
-              limitsSetup={
-                setAppLimits
-                  ? {
-                      methods: connector.telemetry.map((m) => ({ method: m.method, mutates: m.mutates === true })),
-                      setLimits: setAppLimits,
-                    }
-                  : undefined
-              }
-            />
-          </div>
+        {/*
+          Every app that declares it, whether it runs, what MixOS lets it call
+          and what it called lately: what a change here affects, and what one
+          of them could do with it. Also where an app is given credentials of
+          its own, and where its reach is narrowed.
+        */}
+        {tab === "apps" && (
+          <ConnectorReachSection
+            reach={connector.reach}
+            connectorName={connector.name}
+            observed={observed}
+            declaredWrites={writes.length}
+            disabled={disabled}
+            userScoped={connector.userScoped === true}
+            authenticates={authenticates}
+            writeGrantMissing={reconnectForWrites && connector.userScoped !== true}
+            ownCredentials={connector.ownCredentials}
+            ownCredentialsSetup={
+              connector.userScoped !== true && authenticates && appCredentialActions
+                ? {
+                    displayName: connector.displayName,
+                    fields: connector.credentialFields,
+                    isOAuth,
+                    actions: appCredentialActions,
+                  }
+                : undefined
+            }
+            initialApp={initialApp}
+            limitsSetup={
+              setAppLimits
+                ? {
+                    methods: connector.telemetry.map((m) => ({ method: m.method, mutates: m.mutates === true })),
+                    setLimits: setAppLimits,
+                  }
+                : undefined
+            }
+          />
         )}
 
         {tab === "methods" && (

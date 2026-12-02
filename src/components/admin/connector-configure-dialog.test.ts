@@ -3,9 +3,11 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * The connector dialog, rendered on the server: the Read-Only badge beside
- * the name, the Configure wizard with no step for read-only, and the summary
- * a finished setup gives way to, with its one way back in.
+ * The connector dialog, rendered on the server: its tabs, Configure first and
+ * no Details; the Read-Only badge beside the name; the Configure wizard with
+ * no step for read-only, and the summary a finished setup gives way to, with
+ * its one way back in. And the tile that opens it, which offers Configure only
+ * while the connector is enabled.
  */
 
 import { test } from "node:test";
@@ -13,6 +15,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ConnectorConfigureDialog from "./connector-configure-dialog";
+import ConnectorTile from "./connector-tile";
 import type { ConnectorWithStatus } from "./connector-registry-list";
 import { connectorReach } from "@/lib/connectors/reach";
 
@@ -64,19 +67,29 @@ function connector(over: Partial<ConnectorWithStatus> = {}): ConnectorWithStatus
   } as ConnectorWithStatus;
 }
 
-const dialog = (c: ConnectorWithStatus, initialTab: "details" | "configure" = "configure") =>
-  text(
-    renderToStaticMarkup(
-      createElement(ConnectorConfigureDialog, {
-        connector: c,
-        open: true,
-        onClose: () => {},
-        initialTab,
-        configureAction: async () => true,
-        testAction: async () => ({ ok: true as const, detail: null }),
-      }),
-    ),
+/** The dialog's markup, opened on `initialTab`, or on its default when omitted. */
+const dialogHtml = (c: ConnectorWithStatus, initialTab?: "configure" | "apps") =>
+  renderToStaticMarkup(
+    createElement(ConnectorConfigureDialog, {
+      connector: c,
+      open: true,
+      onClose: () => {},
+      ...(initialTab ? { initialTab } : {}),
+      configureAction: async () => true,
+      testAction: async () => ({ ok: true as const, detail: null }),
+    }),
   );
+
+const dialog = (c: ConnectorWithStatus, initialTab?: "configure" | "apps") => text(dialogHtml(c, initialTab));
+
+/** The folder tabs' labels, in order, and which one is open (ui/folder-tabs.tsx). */
+function tabsOf(html: string) {
+  const tabs = [...html.matchAll(/<button[^>]*rounded-t-md[^>]*>([\s\S]*?)<\/button>/g)];
+  return {
+    labels: tabs.map((m) => text(m[1])),
+    selected: tabs.filter((m) => /aria-current="page"/.test(m[0])).map((m) => text(m[1])),
+  };
+}
 
 test("a connector with a method that changes data has no Read-Only badge, and no step to make it read-only", () => {
   const words = dialog(connector());
@@ -138,7 +151,60 @@ test("the summary of a read-only connector says it changes nothing", () => {
   assert.match(words, /Changes data No\. Every method only reads\./);
 });
 
-test("the Details tab counts every method, and those that change data", () => {
-  const words = dialog(connector(), "details");
-  assert.match(words, /What apps can call Version 1\.4\.0 · 2 methods, 1 of which changes data\./);
+test("the tabs start at Configure, which opens by default, and there is no Details", () => {
+  const { labels, selected } = tabsOf(dialogHtml(connector()));
+  assert.deepEqual(labels, ["Configure", "Apps", "Methods", "Scopes", "Usage Logs"]);
+  assert.deepEqual(selected, ["Configure"]);
+  assert.match(dialog(connector()), /Verify the connection/);
+});
+
+test("the Apps tab lists each app that declares the connector", () => {
+  const words = dialog(connector(), "apps");
+  assert.deepEqual(tabsOf(dialogHtml(connector(), "apps")).selected, ["Apps"]);
+  assert.match(words, /Reach/);
+  assert.match(words, /Pipeline/);
+});
+
+// ── the tile ────────────────────────────────────────────────────────────────
+
+const tile = (c: ConnectorWithStatus) =>
+  text(
+    renderToStaticMarkup(
+      createElement(ConnectorTile, {
+        connector: c,
+        onConfigure: () => {},
+        onDisable: () => {},
+        onEnable: () => {},
+        onReset: () => {},
+        onRemove: () => {},
+        switching: false,
+      }),
+    ),
+  );
+
+/** Configured: a credential row was saved. */
+const SAVED = { ...UNVERIFIED, configuredAt: 1 };
+const OFF = "2026-11-30T12:00:00.000Z";
+
+test("an enabled tile offers Disable and Configure, and neither Reset nor Delete", () => {
+  const words = tile(connector({ verification: SAVED }));
+  assert.match(words, /Disable Configure/);
+  assert.doesNotMatch(words, /Reset|Delete|Enable/);
+});
+
+test("a disabled, configured tile offers Delete, Reset and Enable, and no Configure", () => {
+  const words = tile(connector({ verification: SAVED, disabledAt: OFF }));
+  assert.match(words, /Delete Reset Enable/);
+  assert.doesNotMatch(words, /\bConfigure\b/, "the status pill still says Configured");
+});
+
+test("a disabled tile with nothing set up offers no Reset", () => {
+  // Nothing saved yet.
+  assert.doesNotMatch(tile(connector({ state: "unconfigured", disabledAt: OFF })), /Reset/);
+  // Reads as Configured, since it asks for no credentials, with nothing stored.
+  assert.doesNotMatch(
+    tile(connector({ credentialFields: [], auth: { strategy: "none" }, disabledAt: OFF })),
+    /Reset/,
+  );
+  assert.match(tile(connector({ state: "unconfigured", disabledAt: OFF })), /Delete Enable/);
 });

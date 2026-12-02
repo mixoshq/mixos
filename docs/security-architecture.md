@@ -1684,8 +1684,8 @@ scope belongs behind `"write"`.
 
 An app given its own credentials for the connector (§3.4) reaches the provider
 with those instead; what it may call is the same. Admin → Connectors shows
-these rules per app, in the Details tab's Reach
-section ([`src/lib/connectors/reach.ts`](../src/lib/connectors/reach.ts)):
+these rules per app, in the Reach section on the
+connector's Apps tab ([`src/lib/connectors/reach.ts`](../src/lib/connectors/reach.ts)):
 every app that declares the connector, whether it runs, the declared methods
 it may call under the two keys above, and the calls recorded from it in the
 last 30 days. It is a view of what the facade enforces, not a check of its
