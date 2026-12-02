@@ -25,6 +25,7 @@ import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { Provenance, RemoveAction } from "./provenance";
 import { useClientValue } from "@/lib/use-client-value";
 import type {
+  ConnectorAuthStrategy,
   ConnectorDocLink,
   ConnectorScope,
   ConnectorSetupStep,
@@ -475,8 +476,24 @@ function MethodsPanel({
     );
   }
 
+  /*
+    No grant on record: then no method can read "Scope refused", and the list
+    must not pass for one where every scope was granted. Only an OAuth
+    connector an admin authorizes in the browser records a grant to check.
+  */
+  const declaresScopes = connector.telemetry.some((m) => m.scopes !== undefined);
+  const grantUnknown = connector.oauth !== null && declaresScopes && !connector.access.grantedKnown;
+
   return (
     <div className="space-y-3 px-5 py-4">
+      {grantUnknown && (
+        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
+          {connector.userScoped
+            ? "You haven't connected your own account yet, so whether your grant holds the scopes each method needs is unknown. No method can read Scope refused until you do."
+            : "Nobody has connected this yet, so whether the provider grants the scopes each method needs is unknown. No method can read Scope refused until someone does."}
+        </p>
+      )}
+
       {/* Striped rather than spaced, so the eye carries a method across to its
           badge. 60% is the ceiling, not a taste call: `text-muted-foreground`
           on `bg-muted/60` is 4.51:1 in this theme, 4.46:1 at 75%, and the
@@ -501,7 +518,7 @@ function MethodsPanel({
               )}
               <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span className="text-muted-foreground">Last used</span>
-                <LastUsedBadge badge={describeLastCall(history, m.method, retentionDays)} />
+                <LastUsedBadge badge={describeLastCall(history, m.method, retentionDays, strategy)} />
               </span>
             </li>
           );
@@ -520,12 +537,21 @@ function MethodsPanel({
 }
 
 /** A Usage Logs row's result: a tick, or why it failed or was blocked, in words. */
-function LogResult({ outcome, category }: { outcome: "ok" | "error" | "refused" | null; category: string | null }) {
+function LogResult({
+  outcome,
+  category,
+  strategy,
+}: {
+  outcome: "ok" | "error" | "refused" | null;
+  category: string | null;
+  /** How the connector signs in, for a failure's advice. */
+  strategy?: ConnectorAuthStrategy;
+}) {
   if (outcome === "ok") {
     return <Check role="img" aria-label="Succeeded" className="h-4 w-4 text-success" />;
   }
   if (outcome === "error" || outcome === "refused") {
-    const { label, tip } = outcome === "error" ? describeFailure(category) : describeRefusal(category);
+    const { label, tip } = outcome === "error" ? describeFailure(category, strategy) : describeRefusal(category);
     return (
       <InfoTooltip tip={tip}>
         <StatusPill tone="danger">{label}</StatusPill>
@@ -1432,7 +1458,11 @@ export default function ConnectorConfigureDialog({
                           {row.method}
                         </td>
                         <td className="py-1.5">
-                          <LogResult outcome={row.outcome} category={row.errorCategory} />
+                          <LogResult
+                            outcome={row.outcome}
+                            category={row.errorCategory}
+                            strategy={connector.auth?.strategy}
+                          />
                         </td>
                       </tr>
                     ))}

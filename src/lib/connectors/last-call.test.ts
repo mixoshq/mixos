@@ -112,6 +112,35 @@ test("every failure category has its own words, and an unknown one says it faile
   assert.equal(describeFailure(null).label, "Failed");
 });
 
+test("Permission denied says where the permission is granted, by how the connector signs in", () => {
+  assert.match(describeFailure("forbidden", "oauth2_authorization_code").tip, /Connect again and approve every permission\.$/);
+  for (const strategy of ["apiKey", "basic", "oauth2_client_credentials"] as const) {
+    const { tip } = describeFailure("forbidden", strategy);
+    assert.match(tip, /in the provider's console\.$/);
+    assert.doesNotMatch(tip, /Connect again/);
+  }
+  // Not knowing how it signs in, it names both.
+  assert.match(describeFailure("forbidden").tip, /Connect again .* or give it that permission in the provider's console/);
+  // The badge passes it through.
+  const badge = describeLastCall(
+    read({ listDeals: call({ outcome: "error", category: "forbidden" }) }),
+    "listDeals",
+    90,
+    "apiKey",
+  );
+  assert.match(badge.tip ?? "", /provider's console/);
+});
+
+test("a name Object already has is no entry: a method, a category or a reason", () => {
+  // A category is whatever string a thrown error carried.
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(describeFailure(name).label, "Failed");
+    assert.equal(describeRefusal(name).label, "Blocked by MixOS");
+    const badge = describeLastCall(read({}), name, 90);
+    assert.equal(badge.kind === "text" && badge.label, "No calls in 90 days");
+  }
+});
+
 test("a refusal is red, and says MixOS blocked it, with why", () => {
   const badge = describeLastCall(
     read({ createDeal: call({ outcome: "refused", category: "narrowed" }) }),
