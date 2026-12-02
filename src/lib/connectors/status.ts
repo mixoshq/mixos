@@ -32,9 +32,10 @@ export function connectorConfigState(
   /**
    * The manifest's `credentialFields`, from a caller that has the manifest.
    * Needed to tell a connector that asks for no credentials at all from one
-   * whose credentials have not been entered yet.
+   * whose credentials have not been entered yet, and which of them are
+   * optional.
    */
-  fields?: readonly { key: string }[],
+  fields?: readonly { key: string; optional?: boolean }[],
 ): ConnectorConfigState {
   const creds = credentials ?? {};
   const has = (...keys: string[]) =>
@@ -54,16 +55,19 @@ export function connectorConfigState(
     return has(...keys) ? "ready" : "unconfigured";
   }
 
-  // Nothing to configure: no strategy, and no field for an admin to fill in —
-  // a public API. Ready as soon as it is installed. Falling through to the
-  // rule below reported it unconfigured forever, because there was nothing an
-  // admin could save to change that.
-  if ((auth?.strategy ?? "none") === "none" && fields?.length === 0) {
+  // Nothing to configure: no strategy, and no field an admin must fill in —
+  // a public API, perhaps with an optional host. Ready as soon as it is
+  // installed. Falling through to the rule below reported it unconfigured
+  // forever, because there was nothing an admin had to save to change that.
+  if ((auth?.strategy ?? "none") === "none" && fields?.every((f) => f.optional)) {
     return "ready";
   }
 
-  // No declaration to go on: any credential at all counts as configured.
-  return Object.values(creds).some((v) => (v ?? "").length > 0)
+  // No declaration to go on: any credential at all counts as configured,
+  // except an optional one. A regional host saved on its own is not a
+  // credential the connector can call with.
+  const optional = new Set((fields ?? []).filter((f) => f.optional).map((f) => f.key));
+  return Object.entries(creds).some(([k, v]) => !optional.has(k) && (v ?? "").length > 0)
     ? "ready"
     : "unconfigured";
 }
@@ -83,7 +87,7 @@ export function connectorConfigState(
 export function registryConfigState(
   manifest: {
     auth?: ConnectorAuthPolicy;
-    credentialFields?: readonly { key: string }[];
+    credentialFields?: readonly { key: string; optional?: boolean }[];
     userScoped?: boolean;
     signIn?: unknown;
   },
@@ -114,4 +118,17 @@ export function signInConfigState(
   return (creds.clientId ?? "").length > 0 && (creds.clientSecret ?? "").length > 0
     ? "ready"
     : "unconfigured";
+}
+
+/**
+ * Which of a connector's credential fields hold a value, by key: what the
+ * admin forms need to say "Already saved" on those fields and not on an
+ * optional one never filled in. Keys only. The values never leave the server.
+ */
+export function savedFieldKeys(
+  fields: readonly { key: string }[],
+  credentials: Record<string, string> | null | undefined,
+): string[] {
+  const creds = credentials ?? {};
+  return fields.filter((f) => (creds[f.key] ?? "").length > 0).map((f) => f.key);
 }

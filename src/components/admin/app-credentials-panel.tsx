@@ -9,6 +9,7 @@ import { Link2, PlugZap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import type { CredentialField } from "@/lib/connectors/types";
+import { credentialFieldView } from "@/lib/connectors/credential-form";
 import type { OwnCredentialStatus } from "@/lib/connectors/reach";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
 
@@ -96,26 +97,28 @@ export default function AppCredentialsPanel({
         >
           <input type="hidden" name="connectorName" value={connectorName} />
           <input type="hidden" name="appSlug" value={appSlug} />
-          {fields.map((field) => (
-            <Field
-              key={field.key}
-              label={field.label}
-              required={!saved}
-              hint={saved ? "Already saved. Leave blank to keep the current value." : undefined}
-            >
-              {(args) => (
-                <input
-                  {...args}
-                  type={field.type === "password" ? "password" : "text"}
-                  name={field.key}
-                  required={!saved}
-                  autoComplete="off"
-                  placeholder={saved ? "••••••••" : `Enter ${field.label}`}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-              )}
-            </Field>
-          ))}
+          {fields.map((field) => {
+            // The shared form's rules (lib/connectors/credential-form.ts).
+            const view = credentialFieldView(field, {
+              any: saved,
+              field: own?.savedKeys.includes(field.key) ?? false,
+            });
+            return (
+              <Field key={field.key} label={view.label} required={view.required} hint={view.hint}>
+                {(args) => (
+                  <input
+                    {...args}
+                    type={field.type === "password" ? "password" : "text"}
+                    name={field.key}
+                    required={view.required}
+                    autoComplete="off"
+                    placeholder={view.placeholder}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                  />
+                )}
+              </Field>
+            );
+          })}
         </form>
       )}
 

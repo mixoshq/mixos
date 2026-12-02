@@ -19,7 +19,7 @@ import {
   recordConnectorVerified,
   saveConnectorConfig,
 } from "@/lib/connectors/config";
-import { registryConfigState } from "@/lib/connectors/status";
+import { registryConfigState, savedFieldKeys } from "@/lib/connectors/status";
 import { getUserTokens } from "@/lib/connectors/user-config";
 import { getConnectorLog, grantedScopes } from "@/lib/connectors/access";
 import { getScopeStatus } from "@/lib/connectors/scope-status";
@@ -173,6 +173,9 @@ export default async function ConnectorsAdminPage({
       // while the runtime refused every call.
       const credentials = await getDecryptedConfig(c.name);
       const state = registryConfigState(c, credentials);
+      // Which fields hold a value, by key, so the form says "Already saved"
+      // only on those. Never the values.
+      const savedCredentialKeys = savedFieldKeys(c.credentialFields, credentials);
       // The grant this page reports on. A user-scoped connector's tenant row
       // never holds one — each person's is their own — so the grant an admin
       // can connect, test with and inspect here is their own.
@@ -220,6 +223,7 @@ export default async function ConnectorsAdminPage({
           ownCredentials = (await listAppCredentials(c.name)).map((o) => ({
             appSlug: o.appSlug,
             state: o.credentials === null ? "unreadable" : registryConfigState(c, o.credentials),
+            savedKeys: savedFieldKeys(c.credentialFields, o.credentials),
             configuredAt: o.configuredAt,
             configuredBy: o.configuredBy,
             verifiedAt: o.verifiedAt,
@@ -243,6 +247,7 @@ export default async function ConnectorsAdminPage({
           signInRedirectUri,
           ...c,
           state,
+          savedCredentialKeys,
           verification,
           access,
           scopeStatus,
@@ -271,6 +276,7 @@ export default async function ConnectorsAdminPage({
       return {
         ...c,
         state,
+        savedCredentialKeys,
         verification,
         access,
         scopeStatus,

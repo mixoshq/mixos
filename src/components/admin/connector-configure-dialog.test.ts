@@ -17,6 +17,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ConnectorConfigureDialog, { methodNote } from "./connector-configure-dialog";
 import ConnectorTile from "./connector-tile";
+import AppCredentialsPanel from "./app-credentials-panel";
 import type { ConnectorWithStatus } from "./connector-registry-list";
 import type { LastMethodCalls } from "@/lib/connectors/reach";
 import { connectorReach } from "@/lib/connectors/reach";
@@ -56,6 +57,7 @@ function connector(over: Partial<ConnectorWithStatus> = {}): ConnectorWithStatus
     telemetry,
     auth: { strategy: "apiKey", credentialKeys: ["apiKey"] },
     state: "ready",
+    savedCredentialKeys: ["apiKey"],
     verification: UNVERIFIED,
     access: { granted: [], grantedKnown: false, log: [] },
     scopeStatus: [],
@@ -111,6 +113,17 @@ test("mid-setup, the wizard shows its step and Back/Next, and no row of shortcut
   assert.match(words, /Verify the connection/);
   assert.match(words, /Back/);
   assert.doesNotMatch(words, /Update credentials|Change access|Reconnect|Verify again|Re-setup/);
+});
+
+test("the credentials step has one way on, Next, which submits the form", () => {
+  const html = dialogHtml(connector({ state: "unconfigured", savedCredentialKeys: [] }));
+  const words = text(html);
+  assert.match(words, /Save your API Key/);
+  assert.doesNotMatch(words, /Save credentials|Update credentials/);
+  const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].filter((m) => text(m[1]) === "Next");
+  assert.equal(buttons.length, 1, "one Next, never a save button beside it");
+  assert.match(buttons[0][0], /type="submit"/);
+  assert.match(buttons[0][0], /form="connector-credentials-form"/);
 });
 
 test("after the credentials, a step lists the connector's methods, before Verify", () => {
@@ -323,6 +336,62 @@ test("Usage Logs words a failure, and a call MixOS blocked, the way the badges d
   assert.match(words, /createDeal Blocked by MixOS: this app's limits leave it out/);
   assert.match(words, /listDeals Rate limited/);
   assert.doesNotMatch(words, /rate_limited|narrowed/);
+});
+
+// ── an optional credential field ───────────────────────────────────────────
+
+const API_KEY = { key: "apiKey", label: "API Key", type: "password" as const };
+const API_HOST = { key: "baseUrl", label: "API host", type: "text" as const, optional: true };
+
+test("an optional credential field says so and isn't required; the step names the required ones", () => {
+  const words = dialog(
+    connector({ state: "unconfigured", savedCredentialKeys: [], credentialFields: [API_KEY, API_HOST] }),
+  );
+  assert.match(words, /Save your API Key /);
+  assert.doesNotMatch(words, /Save your API Key and/);
+  // The asterisk, and its "(required)" for a screen reader, on the key only.
+  assert.match(words, /API Key \* \(required\)/);
+  assert.match(words, /API host \(optional\)/);
+  assert.doesNotMatch(words, /API host \(optional\) \*/);
+  const html = dialogHtml(connector({ state: "unconfigured", savedCredentialKeys: [], credentialFields: [API_KEY, API_HOST] }));
+  // The inputs themselves, whatever order React writes their attributes in.
+  const input = (name: string) => html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
+  assert.match(input("apiKey"), /required=""/);
+  assert.doesNotMatch(input("baseUrl"), /required=""/);
+});
+
+test("an app's own credentials: optional says so, and Already saved only on what is saved", () => {
+  const panel = (own: Parameters<typeof AppCredentialsPanel>[0]["own"]) =>
+    text(
+      renderToStaticMarkup(
+        createElement(AppCredentialsPanel, {
+          connectorName: "crm",
+          connectorDisplayName: "Acme CRM",
+          appSlug: "pipeline",
+          appName: "Pipeline",
+          fields: [API_KEY, API_HOST],
+          isOAuth: false,
+          own,
+          actions: { configure: async () => true, test: async () => ({ ok: true as const, detail: null }), remove: async () => {} },
+        }),
+      ),
+    );
+  const fresh = panel(undefined);
+  assert.match(fresh, /API Key \* \(required\)/);
+  assert.match(fresh, /API host \(optional\)/);
+  assert.doesNotMatch(fresh, /API host \(optional\) \*/);
+
+  const saved = panel({
+    appSlug: "pipeline",
+    state: "ready",
+    savedKeys: ["apiKey"],
+    configuredAt: null,
+    configuredBy: null,
+    verifiedAt: null,
+    verifiedDetail: null,
+  });
+  assert.match(saved, /API Key Already saved\. Leave blank to keep the current value\./);
+  assert.doesNotMatch(saved, /API host \(optional\) Already saved/);
 });
 
 // ── the tile ────────────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ import { pendingLocation, writeSidecar, type PendingKind, type PendingSidecar } 
 import {
   ReviewError,
   declaredBy,
+  declaredValues,
   migrationCount,
   pendingDisplayName,
   reviewPendingInstall,
@@ -282,4 +283,17 @@ test("migrations are counted from the registered folder", () => {
   fs.writeFileSync(path.join(dir, "migrations", "notes.md"), "");
   assert.equal(migrationCount(dir), 2);
   assert.equal(migrationCount(path.join(root, "apps", "none")), 0);
+});
+
+test("an optional credential says so in what a connector asks an admin to enter", () => {
+  const declared = declaredValues("connector", {
+    credentialFields: [
+      { key: "apiKey", label: "API Key", type: "password" },
+      { key: "baseUrl", label: "API host", type: "text", optional: true },
+    ],
+  });
+  assert.deepEqual(declared.find((d) => d.label === "Credentials an admin enters")?.values, [
+    "apiKey",
+    "baseUrl (optional)",
+  ]);
 });

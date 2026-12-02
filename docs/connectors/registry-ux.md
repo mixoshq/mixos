@@ -219,9 +219,12 @@ re-copy a redirect URI or replace a leaked secret.
 
 This is the distinction the whole wizard turns on:
 
-- A step the platform **can check** carries its own action — *Save credentials*,
-  *Connect*, *Verify connection* — and advances by **succeeding**. It has no
-  Next, because completing it *is* advancing.
+- A step the platform **can check** carries its own action — *Connect*,
+  *Verify connection* — and advances by **succeeding**. It has no Next,
+  because completing it *is* advancing. The credentials step's action is
+  itself labelled **Next**: it saves what was typed and moves on, and with
+  nothing typed on a set already saved it only moves on. It never has a
+  second button beside it.
 - A step the platform **cannot check** carries a plain **Next**. Only the
   provider-side step is in this category: nothing here can tell whether you
   enabled an API in someone else's console.
