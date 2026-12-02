@@ -56,6 +56,7 @@ import type {
   ConnectorHttpPolicy,
   ConnectorTestResult,
 } from "../src/lib/connectors/types";
+import { sha256Hex, signingKey } from "../src/lib/connectors/sigv4";
 
 // ── Stub upstream ───────────────────────────────────────────────────────────
 
@@ -71,6 +72,67 @@ let tokenMode:
   | "noscope" = "ok";
 let apiMode: "ok" | "expire-once" | "always401" = "ok";
 
+// ── SigV4 verification, as an S3-style upstream does it ─────────────────────
+
+const SIGV4_SECRET = "test-secret-key";
+let sigv4Seen: { path: string; ok: boolean; why?: string; amzDate?: string }[] = [];
+
+function verifySigV4(
+  req: http.IncomingMessage,
+  body: Uint8Array,
+): { ok: boolean; why?: string; amzDate?: string } {
+  const url = new URL(req.url!, "http://x");
+  const presigned = url.searchParams.get("X-Amz-Signature");
+  const header = (name: string) => String(req.headers[name] ?? "").trim().replace(/\s+/g, " ");
+
+  let amzDate: string;
+  let scope: string;
+  let signedHeaders: string;
+  let signature: string;
+  let payloadHash: string;
+  let query: string;
+  if (presigned) {
+    amzDate = url.searchParams.get("X-Amz-Date") ?? "";
+    scope = (url.searchParams.get("X-Amz-Credential") ?? "").split("/").slice(1).join("/");
+    signedHeaders = url.searchParams.get("X-Amz-SignedHeaders") ?? "";
+    signature = presigned;
+    payloadHash = "UNSIGNED-PAYLOAD";
+    // The signature covers every parameter but itself.
+    query = (url.search.slice(1).split("&").filter((p) => !p.startsWith("X-Amz-Signature=")).join("&"));
+  } else {
+    const m =
+      /^AWS4-HMAC-SHA256 Credential=[^/]+\/(\d{8}\/[^/]+\/[^/]+\/aws4_request), SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$/.exec(
+        req.headers.authorization ?? "",
+      );
+    if (!m) return { ok: false, why: "no SigV4 Authorization header" };
+    [, scope, signedHeaders, signature] = m;
+    amzDate = header("x-amz-date");
+    payloadHash = header("x-amz-content-sha256");
+    if (payloadHash !== "UNSIGNED-PAYLOAD" && payloadHash !== sha256Hex(body)) {
+      return { ok: false, why: "the body doesn't match x-amz-content-sha256", amzDate };
+    }
+    // Received as sent: the client already put it in canonical form.
+    query = url.search.slice(1);
+  }
+  const [dateStamp, region, service] = scope.split("/");
+  const canonicalRequest = [
+    req.method,
+    url.pathname,
+    query,
+    signedHeaders.split(";").map((h) => `${h}:${header(h)}\n`).join(""),
+    signedHeaders,
+    payloadHash,
+  ].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
+  const expected = createHmac(
+    "sha256",
+    signingKey({ accessKeyId: "", secretAccessKey: SIGV4_SECRET, region, service }, dateStamp),
+  )
+    .update(stringToSign)
+    .digest("hex");
+  return expected === signature ? { ok: true, amzDate } : { ok: false, why: "signature mismatch", amzDate };
+}
+
 const bump = (k: string) => (hits[k] = (hits[k] ?? 0) + 1);
 function reset() {
   hits = {};
@@ -85,7 +147,11 @@ const server = http.createServer((req, res) => {
   bump(key);
   const n = hits[key];
   let body = "";
-  req.on("data", (c) => (body += c));
+  const raw: Buffer[] = [];
+  req.on("data", (c: Buffer) => {
+    raw.push(c);
+    body += c;
+  });
   req.on("end", () => {
     seen[key] = { auth: req.headers.authorization, body, url: req.url! };
     const json = (
@@ -96,6 +162,23 @@ const server = http.createServer((req, res) => {
       res.writeHead(code, { "content-type": "application/json", ...headers });
       res.end(JSON.stringify(payload));
     };
+
+    // awsSigV4: an S3-style upstream that recomputes each signature from the
+    // request exactly as it arrived on the wire, with the shared secret. A
+    // pass proves what was sent is what was signed.
+    if (url.pathname.startsWith("/s3/")) {
+      const verdict = verifySigV4(req, Buffer.concat(raw));
+      sigv4Seen.push({ path: url.pathname, ...verdict });
+      if (!verdict.ok) {
+        res.writeHead(403, { "content-type": "application/xml" });
+        return res.end("<Error><Code>SignatureDoesNotMatch</Code></Error>");
+      }
+      if (url.pathname === "/s3/flaky" && n <= 1) {
+        res.writeHead(500);
+        return res.end();
+      }
+      return json(200, { verified: true, path: url.pathname, search: url.search });
+    }
 
     switch (url.pathname) {
       // transport
@@ -276,6 +359,9 @@ class Probe extends HttpConnector {
         paginate(a: string, b?: object): AsyncGenerator<T, void, undefined>;
       }
     ).paginate(p, opts);
+  }
+  presign(p: string, opts: { method?: "GET" | "HEAD" | "PUT" | "DELETE"; expiresInSeconds: number }) {
+    return this.presignUrl(p, opts);
   }
 }
 
@@ -720,6 +806,98 @@ async function main() {
     "apiKey defaults to bearer",
     seen["GET /data"].auth === "Bearer key-123",
   );
+
+  // ══ AWS Signature Version 4 ══════════════════════════════════════════════
+  suite = "aws-sigv4";
+
+  const sigv4: ConnectorAuthPolicy = {
+    strategy: "awsSigV4",
+    credentialKeys: ["accessKeyId", "secretAccessKey"],
+    service: "s3",
+    region: "auto",
+  };
+  const mkS3 = async (secret = SIGV4_SECRET) => {
+    const c = new Probe();
+    c.authOverride = sigv4;
+    c.httpOverride = { baseUrl: base };
+    await c.initialize({ baseUrl: base, accessKeyId: "AKIDTEST", secretAccessKey: secret });
+    return c;
+  };
+
+  reset();
+  sigv4Seen = [];
+  const s3 = await mkS3();
+  const got = await s3.call<{ verified: boolean; search: string }>("/s3/bucket", undefined, {
+    query: { "list-type": 2, prefix: "parties/a b", "max-keys": 1 },
+  });
+  check(
+    "a signed GET verifies at the upstream, query sent sorted and encoded",
+    got?.verified === true && got.search === "?list-type=2&max-keys=1&prefix=parties%2Fa%20b",
+    JSON.stringify({ got, seen: sigv4Seen }),
+  );
+
+  sigv4Seen = [];
+  const put = await s3.call<{ verified: boolean; path: string }>("/s3/bucket/photo (1).jpg", {
+    method: "PUT",
+    headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" },
+    body: "not really a jpeg",
+  });
+  check(
+    "a signed PUT with a body and headers verifies; the key's path is encoded once",
+    put?.verified === true && put.path === "/s3/bucket/photo%20%281%29.jpg",
+    JSON.stringify({ put, seen: sigv4Seen }),
+  );
+
+  sigv4Seen = [];
+  const bytes = await s3.call<{ verified: boolean }>("/s3/bucket/bytes.bin", {
+    method: "PUT",
+    body: new Uint8Array([0, 1, 2, 250, 251]),
+  });
+  check("a body of bytes is hashed and verifies", bytes?.verified === true, JSON.stringify(sigv4Seen));
+
+  reset();
+  sigv4Seen = [];
+  await s3.call("/s3/flaky");
+  check(
+    "a retried request is signed again, and both attempts verify",
+    hits["GET /s3/flaky"] === 2 && sigv4Seen.length === 2 && sigv4Seen.every((v) => v.ok),
+    JSON.stringify(sigv4Seen),
+  );
+
+  sigv4Seen = [];
+  const presigned = s3.presign("/s3/bucket/shared.jpg", { expiresInSeconds: 600 });
+  const viaLink = await fetch(presigned);
+  check(
+    "a presigned URL works with no credentials, and only for the method it was signed for",
+    viaLink.ok && (await fetch(presigned, { method: "DELETE" })).status === 403,
+    JSON.stringify({ status: viaLink.status, seen: sigv4Seen }),
+  );
+
+  const badSigner = await mkS3("not-the-secret");
+  const refused = await expectError(() => badSigner.call("/s3/bucket"));
+  check("a wrong secret is refused upstream and classified forbidden", refused.category === "forbidden", refused.category);
+
+  try {
+    await s3.call("/s3/bucket/stream", {
+      method: "PUT",
+      body: new ReadableStream({ start: (c) => c.close() }),
+    });
+    check("a body it can't hash up front is a programming fault", false, "call succeeded");
+  } catch (e) {
+    check(
+      "a body it can't hash up front is a programming fault",
+      !(e instanceof ConnectorError) && /awsSigV4/.test(String(e)),
+      String(e),
+    );
+  }
+
+  let notSigv4Threw = false;
+  try {
+    (await mk({ strategy: "apiKey", credentialKeys: ["apiKey"] })).presign("/x", { expiresInSeconds: 60 });
+  } catch {
+    notSigv4Threw = true;
+  }
+  check("presignUrl() is only for awsSigV4 connectors", notSigv4Threw);
 
   // ══ Tenant three-legged OAuth ════════════════════════════════════════════
   suite = "tenant-oauth";
