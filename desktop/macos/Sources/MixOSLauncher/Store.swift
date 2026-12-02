@@ -44,12 +44,15 @@ final class Job: ObservableObject {
   /// The port a failed boot recommended, offered as a button.
   @Published var suggestedPort: Int?
   var process: Process?
+  /// Set by Cancel: the step running is stopped, and no step after it starts.
+  var cancelled = false
 
   init(title: String) {
     self.title = title
   }
 
   func cancel() {
+    cancelled = true
     process?.terminate()
   }
 }
@@ -61,8 +64,9 @@ final class Job: ObservableObject {
 /// the host's servers, every few seconds. Whether a copy is *healthy* only the
 /// copy can say, so it asks with `npm run status -- --json` — when the copy
 /// starts or stops, and now and then besides. It starts a copy with
-/// `npm run dev:docker -- --detach` and stops one with `npm run docker:down`,
-/// so what it does is always what that checkout's own code does.
+/// `npm run dev:docker -- --detach`, stops one with `npm run docker:down`, and
+/// restarts one with the two in turn, so what it does is always what that
+/// checkout's own code does.
 @MainActor
 final class Store: ObservableObject {
   @Published private(set) var checkouts: [Checkout] = []
@@ -316,22 +320,55 @@ final class Store: ObservableObject {
   // ── Actions ───────────────────────────────────────────────────────────────
 
   /// Boot it in the background with the repo's own command, then ask again.
-  /// A copy that can't report status predates `--no-open` too, so it gets the
-  /// flags it knows.
   func start(_ checkout: Checkout, port: Int? = nil) {
-    let legacy: Bool
-    if case .unavailable = status(of: checkout) { legacy = true } else { legacy = false }
-    let args = ["npm", "run", "dev:docker", "--", "--detach"] + (legacy ? [] : ["--no-open"])
     run(
       "Starting \(title(of: checkout))",
-      args,
+      bootCommand(for: checkout),
       in: checkout,
       extraEnv: port.map { ["MIXOS_PORT": String($0)] } ?? [:]
     ) { [weak self] job, result in
-      guard let self else { return }
-      if !result.succeeded { job.suggestedPort = BootOutput.recommendedPort(in: result.output) }
-      self.afterJob(checkout, openWhenUp: result.succeeded)
+      self?.booted(checkout, job, result)
     }
+  }
+
+  /// Stop every service of a running copy, its app and its database, then boot
+  /// it again on the port it was serving on.
+  ///
+  /// Booting over a running copy is no restart: the boot asks for the port it
+  /// would choose from scratch, usually 3000 and often another copy's, and
+  /// fails there. Taking the copy down first leaves nothing of it holding a
+  /// port, and passing its port back keeps it where it was.
+  ///
+  /// A copy in Docker only. A host `npm run dev` belongs to its terminal, and
+  /// `docker:down` would stop the database under it, so that copy gets Start.
+  func restart(_ checkout: Checkout) {
+    guard let app = detected[checkout.id]?.app, app.docker else {
+      start(checkout)
+      return
+    }
+    run(
+      "Restarting \(title(of: checkout))",
+      [["npm", "run", "docker:down"], bootCommand(for: checkout)],
+      in: checkout,
+      extraEnv: app.port.map { ["MIXOS_PORT": String($0)] } ?? [:]
+    ) { [weak self] job, result in
+      self?.booted(checkout, job, result)
+    }
+  }
+
+  /// The repo's own boot command, in the background. A copy that can't report
+  /// status predates `--no-open` too, so it gets the flags it knows.
+  private func bootCommand(for checkout: Checkout) -> [String] {
+    let legacy: Bool
+    if case .unavailable = status(of: checkout) { legacy = true } else { legacy = false }
+    return ["npm", "run", "dev:docker", "--", "--detach"] + (legacy ? [] : ["--no-open"])
+  }
+
+  /// After a boot: the port a failed one recommended, as a button, and the
+  /// copy asked again.
+  private func booted(_ checkout: Checkout, _ job: Job, _ result: CommandResult) {
+    if !result.succeeded { job.suggestedPort = BootOutput.recommendedPort(in: result.output) }
+    afterJob(checkout, openWhenUp: result.succeeded)
   }
 
   func stop(_ checkout: Checkout) {
@@ -379,19 +416,47 @@ final class Store: ObservableObject {
     extraEnv: [String: String] = [:],
     then: @escaping @MainActor (Job, CommandResult) -> Void = { _, _ in }
   ) -> Job? {
-    guard let runner, jobs[checkout.id]?.running != true else { return nil }
+    run(title, [args], in: checkout, extraEnv: extraEnv, then: then)
+  }
+
+  /// Run commands for a checkout as one job, one after another, streaming
+  /// their output into it. The first to fail ends the job, and so does Cancel.
+  @discardableResult
+  func run(
+    _ title: String,
+    _ steps: [[String]],
+    in checkout: Checkout,
+    extraEnv: [String: String] = [:],
+    then: @escaping @MainActor (Job, CommandResult) -> Void = { _, _ in }
+  ) -> Job? {
+    guard let runner, !steps.isEmpty, jobs[checkout.id]?.running != true else { return nil }
     let job = Job(title: title)
     jobs[checkout.id] = job
     Task {
-      let result = await runner.stream(
-        args,
-        in: checkout.url,
-        extraEnv: extraEnv,
-        // The main queue, not a Task per line: it runs blocks in the order
-        // they were sent, so the log reads in the order it was written.
-        onStart: { process in DispatchQueue.main.async { job.process = process } },
-        onLine: { line in DispatchQueue.main.async { job.lines.append(line) } }
-      )
+      var result = CommandResult(status: 0, output: "")
+      for args in steps {
+        if job.cancelled {
+          // Cancelled between two steps: the rest never start.
+          result = CommandResult(status: 130, output: result.output)
+          break
+        }
+        result = await runner.stream(
+          args,
+          in: checkout.url,
+          extraEnv: extraEnv,
+          // The main queue, not a Task per line: it runs blocks in the order
+          // they were sent, so the log reads in the order it was written.
+          onStart: { process in
+            DispatchQueue.main.async {
+              job.process = process
+              // Cancel pressed before this step's process was handed over.
+              if job.cancelled { process.terminate() }
+            }
+          },
+          onLine: { line in DispatchQueue.main.async { job.lines.append(line) } }
+        )
+        if !result.succeeded { break }
+      }
       job.running = false
       job.status = result.status
       then(job, result)

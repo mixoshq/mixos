@@ -8,9 +8,12 @@ bar icon, the MixOS mark, for opening, starting and stopping a copy.
   database, its sign-in page and Studio, and the fix for anything that failed.
   The menu bar mark is full while a copy is up, dimmed while none is, and a
   warning sign when a running copy fails a check.
-- **Start, stop and open** a copy. Starting one opens it in your browser once
-  it answers, which you can turn off in Settings. If another MixOS already has
-  the port, the app offers the next free one as a button.
+- **Start, stop, restart and open** a copy. Starting one opens it in your
+  browser once it answers, which you can turn off in Settings. If another
+  MixOS already has the port, the app offers the next free one as a button.
+  Restart stops every service of a copy in Docker, its app and its database,
+  and starts them again on the port it was on. A copy run by `npm run dev` in
+  a terminal belongs to that terminal, so for it Restart is Start.
 - **Set up a new copy.** It checks that the Mac has git, Node and Docker, and
   offers each one's installer or a fix if not. Then it downloads MixOS's newest
   release into a folder you choose, installs its dependencies and starts it.

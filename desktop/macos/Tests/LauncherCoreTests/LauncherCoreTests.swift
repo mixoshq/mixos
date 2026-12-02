@@ -238,6 +238,7 @@ final class DetectionTests: XCTestCase {
       hostServers: [], claims: [:], isMixOS: isMixOS
     )
     XCTAssertEqual(copies[feature]?.app?.url, "http://localhost:3001")
+    XCTAssertEqual(copies[feature]?.app?.port, 3001, "the port a restart asks for again")
     XCTAssertEqual(copies[feature]?.app?.docker, true)
     XCTAssertEqual(copies[feature]?.instance, "mixos-feature")
   }

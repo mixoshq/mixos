@@ -24,6 +24,9 @@ public struct DetectedCopy: Equatable, Sendable {
     public let url: String
     public let how: String
     public let docker: Bool
+
+    /// The host port it is served on, which a restart asks for again.
+    public var port: Int? { URLComponents(string: url)?.port }
   }
 
   public init(checkout: String, instance: String? = nil) {
