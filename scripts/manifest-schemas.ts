@@ -1229,6 +1229,7 @@ const connectorAuthSchema = z
       "basic",
       "oauth2_client_credentials",
       "oauth2_authorization_code",
+      "awsSigV4",
     ]),
     in: z.enum(["header", "query", "bearer"]).optional(),
     name: z.string().min(1).optional(),
@@ -1237,6 +1238,16 @@ const connectorAuthSchema = z
     tokenUrl: z.url().optional(),
     tokenAuth: z.enum(["basic", "post"]).optional(),
     authorizeUrl: z.url().optional(),
+    /** awsSigV4: the signing service ("s3"). */
+    service: z
+      .string()
+      .regex(/^[a-z0-9-]+$/, "a lowercase AWS service name, such as s3")
+      .optional(),
+    /** awsSigV4: the signing region ("us-east-1", or "auto" for R2). A `region` credential wins. */
+    region: z
+      .string()
+      .regex(/^[a-z0-9-]+$/, "a lowercase region name, such as us-east-1 or auto")
+      .optional(),
     /**
      * Every scope this API documents, each flagged with whether this connector
      * asks for it. Written by the dev-time scopes refresh
@@ -1334,6 +1345,29 @@ const connectorAuthSchema = z
         code: "custom",
         message: "the authorization-code flow requires auth.authorizeUrl",
         path: ["authorizeUrl"],
+      });
+    }
+    if (a.strategy === "awsSigV4") {
+      if ((a.credentialKeys?.length ?? 0) !== 2) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "awsSigV4 requires exactly two credentialKeys: [accessKeyIdKey, secretAccessKeyKey]",
+          path: ["credentialKeys"],
+        });
+      }
+      if (!a.service) {
+        ctx.addIssue({
+          code: "custom",
+          message: 'awsSigV4 requires auth.service, the service requests are signed for (e.g. "s3")',
+          path: ["service"],
+        });
+      }
+    } else if (a.service || a.region) {
+      ctx.addIssue({
+        code: "custom",
+        message: `auth.service and auth.region belong to auth.strategy "awsSigV4", not "${a.strategy}"`,
+        path: [a.service ? "service" : "region"],
       });
     }
 
@@ -1969,6 +2003,19 @@ export const RawConnectorManifestSchema = z
       }
     }
 
+    // A signature names its region. With none in the manifest, the admin has
+    // to be asked for one, or every request would be signed for a region the
+    // connector never chose.
+    if (m.auth?.strategy === "awsSigV4" && !m.auth.region && !declared.has("region")) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          'awsSigV4 needs a region: set auth.region (e.g. "us-east-1", or "auto" for R2), ' +
+          'or declare a "region" credential field for the admin to fill in.',
+        path: ["auth", "region"],
+      });
+    }
+
     // A field the connector can't work without can't be optional: readiness
     // requires the auth keys (src/lib/connectors/status.ts), the webhook route
     // its secret, and Auth.js a sign-in connector's client. "Optional" there is
@@ -1979,6 +2026,8 @@ export const RawConnectorManifestSchema = z
         : (m.auth?.credentialKeys ?? [])),
       ...(m.webhook ? [m.webhook.secretKey] : []),
       ...(m.signIn ? SIGN_IN_CREDENTIAL_KEYS : []),
+      // awsSigV4 with no auth.region signs with the admin's region field.
+      ...(m.auth?.strategy === "awsSigV4" && !m.auth.region ? ["region"] : []),
     ]);
     (m.credentialFields ?? []).forEach((f, i) => {
       if (f.optional && needed.has(f.key)) {
@@ -1995,10 +2044,17 @@ export const RawConnectorManifestSchema = z
 
 /** Why a connector needs one credential key, for the refusal above. */
 function describeNeed(
-  m: { auth?: { strategy?: string; credentialKeys?: string[] }; webhook?: { secretKey: string }; signIn?: unknown },
+  m: {
+    auth?: { strategy?: string; credentialKeys?: string[]; region?: string };
+    webhook?: { secretKey: string };
+    signIn?: unknown;
+  },
   key: string,
 ): string {
   if (m.webhook?.secretKey === key) return "the webhook's signing secret (webhook.secretKey)";
+  if (m.auth?.strategy === "awsSigV4" && key === "region" && !m.auth.credentialKeys?.includes(key)) {
+    return "the region every request is signed for, since auth.region isn't set";
+  }
   if (m.signIn && (SIGN_IN_CREDENTIAL_KEYS as readonly string[]).includes(key)) {
     return "the client a sign-in connector signs people in with";
   }

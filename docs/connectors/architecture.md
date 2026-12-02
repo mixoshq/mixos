@@ -201,7 +201,7 @@ time rather than degrading silently in production.
 
 ```jsonc
 "auth": {
-  "strategy": "apiKey",        // none | apiKey | basic | oauth2_client_credentials | oauth2_authorization_code
+  "strategy": "apiKey",        // none | apiKey | basic | oauth2_client_credentials | oauth2_authorization_code | awsSigV4
   "in": "header",              // apiKey: header | query | bearer (default bearer)
   "name": "X-Api-Key",         // required when in is header or query
   "prefix": "Token ",          // optional value prefix
@@ -232,12 +232,65 @@ time rather than degrading silently in production.
 `maxAttempts` counts total tries deliberately — "maxRetries: 2 means 3 calls" is
 exactly the off-by-one nobody should have to reason about.
 
-Cross-field rules the schema enforces: an `apiKey` in a header or query must
-name it; `basic` needs exactly two `credentialKeys`; the OAuth strategies need
-a `tokenUrl` (and `authorizeUrl` for the three-legged flow); each pagination
-style requires its own parameters; every credential key referenced by `auth`
-or `webhook` must exist in `credentialFields`; and any strategy but `none` needs
-at least one credential field.
+Cross-field rules the schema enforces:
+- an `apiKey` in a header or query must name it;
+- `basic` needs exactly two `credentialKeys`;
+- the OAuth strategies need a `tokenUrl`, plus an `authorizeUrl` for the three-legged flow;
+- `awsSigV4` needs exactly two `credentialKeys`, a `service`, and a region (see below);
+- each pagination style requires its own parameters;
+- every credential key referenced by `auth` or `webhook` must exist in `credentialFields`;
+- any strategy but `none` needs at least one credential field.
+
+#### Signed requests: `awsSigV4`
+
+S3 and every S3-compatible store (Cloudflare R2, Backblaze, Wasabi, MinIO)
+authenticate each request with **AWS Signature Version 4**: an HMAC over the
+method, path, query, headers and a hash of the body. The connector declares it,
+and `HttpConnector` signs:
+
+```jsonc
+"auth": {
+  "strategy": "awsSigV4",
+  "credentialKeys": ["accessKeyId", "secretAccessKey"],
+  "service": "s3",
+  "region": "auto",           // a "region" credential, if the connector has one, wins
+  "scopesUrl": "https://developers.cloudflare.com/r2/api/tokens/"
+}
+```
+
+- **Signed per attempt.** A retry carries a fresh date and signature.
+- **Canonical form.** The request goes out in exactly the form that was signed:
+  every path segment and query parameter percent-encoded per RFC 3986, and
+  parameters sorted.
+- **Headers.** Every header the request carries is signed, except a few a hop
+  may rewrite (`user-agent`, `content-length`, …). For `s3`,
+  `x-amz-content-sha256` is added as S3 requires.
+- **Body.** It's hashed, so send a string or bytes. A method that can't hash up
+  front sets `x-amz-content-sha256: UNSIGNED-PAYLOAD` itself.
+- **Presigned links.** `this.presignUrl()` returns one: a time-limited bearer
+  link for a single request (see [Implementation](implementation.md#presigned-urls-awssigv4)).
+- **Tests.** The signer is checked against AWS's published test suite
+  (`src/lib/connectors/sigv4.test.ts`). For S3-style XML answers, use the
+  reader in `@/lib/connectors/xml`, which refuses document types and entity
+  declarations.
+
+#### Fields that aren't keys
+
+An account endpoint or a bucket isn't a key the connector signs with, but it
+can't work without one either. Declare it as a plain credential field: a field
+without `"optional": true` is required on the first save, in the shared form
+and in an app's own
+([Credentials](credentials.md#optional-fields)). A `region` field is optional
+only when `auth.region` is set, since without it the field is what every
+request is signed for; the build refuses it otherwise.
+
+```jsonc
+{ "key": "baseUrl", "label": "S3 API endpoint", "type": "text" },
+{ "key": "bucket", "label": "Bucket", "type": "text" }
+```
+
+Readiness still counts only the two keys, so Verify connection is what proves
+the endpoint and the bucket are right.
 
 > **Tool-written:** `lastUpdated` lives in `connector.json` as an ISO 8601 date-time (e.g. `"2026-08-24T03:21:40.694Z"`) and is stamped automatically: `.githooks/pre-commit` runs [`scripts/stamp-updated.ts`](../../scripts/stamp-updated.ts), which rewrites the date on every connector with a file in the commit and re-stages the manifest. It records when the connector last changed, so a dependency bump or a formatting pass inside it moves the date too. A commit that touches only `lastUpdated` never re-stamps, and nor does a merge, for a connector it brings in exactly as the other branch has it. Don't edit it by hand; an invalid value fails the build. A connector with no date yet shows **"Not yet committed"**.
 
