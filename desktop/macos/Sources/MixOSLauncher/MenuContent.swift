@@ -21,7 +21,9 @@ struct MenuContent: View {
         if store.appURL(of: checkout) != nil {
           Button("Open in Browser") { store.open(checkout) }
         }
-        Button(store.isRunning(checkout) ? "Restart" : "Start") { store.start(checkout) }
+        Button(store.isRunning(checkout) ? "Restart" : "Start") {
+          if store.isRunning(checkout) { store.restart(checkout) } else { store.start(checkout) }
+        }
           .disabled(busy)
         Button("Stop") { store.stop(checkout) }
           .disabled(busy || !store.hasAnythingRunning(checkout))
