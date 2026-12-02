@@ -90,9 +90,9 @@ export type ConnectorWithStatus = ConnectorManifest & {
    */
   replacement: ConnectorReplacement | null;
   /**
-   * Whether an admin allowed it to change data (lib/connectors/writable.ts).
-   * Off for every connector until someone allows it, and meaningless for one
-   * with no method declared `mutates`.
+   * Whether it may change data (lib/connectors/writable.ts): always, now that
+   * there is no read-only switch. Meaningless for one with no method declared
+   * `mutates`.
    */
   changesAllowed: boolean;
   oauth: ConnectorOAuthStatus | null;
@@ -116,8 +116,6 @@ interface Props {
     enabled: boolean,
     typedName?: string,
   ) => Promise<void>;
-  /** Allow a connector to change data, or make it read-only again. */
-  changesAction: (connectorName: string, allowed: boolean) => Promise<void>;
   /**
    * What apps called through each connector in the last 30 days, streamed in
    * after the page: null when telemetry couldn't be read.
@@ -145,7 +143,6 @@ export default function ConnectorRegistryList({
   configureAction,
   testAction,
   switchAction,
-  changesAction,
   observed,
   appCredentialActions,
   initialApp = null,
@@ -359,7 +356,6 @@ export default function ConnectorRegistryList({
           onClose={() => setOpenName(null)}
           configureAction={configureAction}
           testAction={testAction}
-          changesAction={changesAction}
           observed={observed}
           appCredentialActions={appCredentialActions}
           initialApp={openedFromUrl ? initialApp : null}
