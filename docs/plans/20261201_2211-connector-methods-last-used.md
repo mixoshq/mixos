@@ -37,7 +37,8 @@ goes.
    person's broken grant turns the method red for everyone; accepted.
    - **Grey**, no recorded call: "No calls in *N* days", *N* being this
      install's retention (`MIXOS_CONNECTOR_TELEMETRY_DAYS`, 90 unless set), or
-     "Not used yet" where every call is kept.
+     "No recorded calls" where every call is kept (planned as "Not used yet";
+     see As built).
    - **Green**, the latest call succeeded: how long ago, and the app that made
      it. Success is outcome `ok`, a method that settled without throwing. No
      HTTP status is recorded (one method can make several requests), so "any
@@ -87,7 +88,7 @@ goes.
 | Latest call | Tone | Text | Tooltip |
 |---|---|---|---|
 | None recorded, retention *N* days | neutral | No calls in *N* days | Calls older than that aren't kept. |
-| None recorded, every call kept | neutral | Not used yet | |
+| None recorded, every call kept | neutral | No recorded calls | No call to it is on record. |
 | `ok` | success | 3 hr ago · *App name* | The exact local time |
 | `error` | danger | The category's label (below) | The category's admin hint, and the time and app |
 | `refused` | danger | Blocked by MixOS: *reason* (below) | What would unblock it, and the time and app |
@@ -252,3 +253,13 @@ id, the callback writing that app's row alone, and the scope snapshot with
   it is off), and the Configure summary's green "Set up and working" shows
   only right after a Verify passes in the open dialog, gone once another tab
   is opened. The "Configured … by …" it carried moved into the summary's rows.
+- **From the review:** with every call kept the grey badge reads "No recorded
+  calls", not "Not used yet", since an install that once kept 90 days, or
+  whose setting stopped parsing, has lost its older calls; a retention too
+  large to be a number (`Infinity`) counts as keeping every call. The
+  console note is per strategy: an API key's, HTTP Basic's in its own words,
+  and none for client credentials, whose scopes come from the manifest (it
+  read "API key" for every strategy but authorization code, on the Scopes
+  tab before). A connector with no methods still shows the note and the
+  scope documentation link. On a user-scoped connector, "Scope refused"
+  says the grant is the admin's own.

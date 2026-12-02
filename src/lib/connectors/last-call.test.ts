@@ -4,7 +4,7 @@
 
 /**
  * The Last used badge's words: grey when nothing was called (with the
- * retention, or "Not used yet" where every call is kept), green with the app
+ * retention, or "No recorded calls" where every call is kept), green with the app
  * on a success, red with a failure's category in words, and red, worded apart,
  * when MixOS refused the call. The latest call is the whole answer.
  */
@@ -38,11 +38,19 @@ test("a method nobody called says how far back calls are kept", () => {
   });
 });
 
-test("where every call is kept, a method nobody called is not used yet", () => {
+test("where every call is kept, a method with none says none is on record, not that it was never used", () => {
+  // Kept forever now, but maybe not before: an install that kept 90 days, or
+  // whose setting stopped parsing, has lost its older calls.
   const badge = describeLastCall(read({}), "listDeals", null);
   assert.equal(badge.kind, "text");
   assert.equal(badge.tone, "neutral");
-  assert.equal(badge.kind === "text" && badge.label, "Not used yet");
+  assert.equal(badge.kind === "text" && badge.label, "No recorded calls");
+});
+
+test("a retention too large to be a number of days reads as keeping every call", () => {
+  const badge = describeLastCall(read({}), "listDeals", Infinity);
+  assert.equal(badge.kind === "text" && badge.label, "No recorded calls");
+  assert.doesNotMatch(badge.tip ?? "", /Infinity/);
 });
 
 test("a success reads as when, then which app", () => {

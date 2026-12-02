@@ -239,7 +239,7 @@ test("the badges: grey with the retention for none, the app for a success, why f
   assert.match(words, /listDeals .* Last used — · Pipeline/);
   assert.match(words, /createDeal .* Last used Blocked by MixOS: the app didn't ask to change data/);
   assert.match(words, /getDeal .* Last used No calls in 90 days/);
-  assert.match(withCalls({ crm: {} }, null), /Last used Not used yet/);
+  assert.match(withCalls({ crm: {} }, null), /Last used No recorded calls/);
   assert.match(withCalls(null), /Last used Call history unavailable/);
 });
 
@@ -257,8 +257,39 @@ test("a refused scope's pill names it in the provider's own words, where the cat
   assert.equal(methodNote(c.telemetry[0], () => "held", scopeOf), null);
 });
 
-test("an API-key connector's Methods tab says its key's permissions are the provider's to show", () => {
+test("on a connector where each person connects their own account, Scope refused says it is your grant", () => {
+  const c = refusedGrant();
+  const scopeOf = new Map((c.auth?.scopes ?? []).map((s) => [s.scope, s]));
+  const tip = methodNote(c.telemetry[0], () => "refused", scopeOf, true)?.tip ?? "";
+  assert.match(tip, /^Your own grant doesn't include deals\.readonly \("See your deals"\), so it fails when it runs as you\./);
+  assert.match(tip, /theirs may hold it/);
+});
+
+test("an API-key or Basic connector's Methods tab says its credential's permissions are the provider's to show", () => {
   assert.match(dialog(connector(), "methods"), /authenticates with an API key/);
+  const basic = dialog(connector({ auth: { strategy: "basic", credentialKeys: ["username", "password"] } }), "methods");
+  assert.match(basic, /signs in with HTTP Basic credentials/);
+  assert.doesNotMatch(basic, /API key/);
+  // Client credentials ask for the manifest's scopes: no console to point at.
+  const client = dialog(
+    connector({ auth: { strategy: "oauth2_client_credentials", credentialKeys: ["clientId", "clientSecret"] } }),
+    "methods",
+  );
+  assert.doesNotMatch(client, /API key|HTTP Basic|provider's own console/);
+});
+
+test("a connector declaring no methods still links its scope documentation, and says it has nothing to call", () => {
+  const words = dialog(
+    connector({
+      telemetry: [],
+      dependents: { required: ["Pipeline"], optional: [], writes: [] },
+      auth: { strategy: "apiKey", credentialKeys: ["apiKey"], scopesUrl: "https://acme.test/docs/scopes" },
+    }),
+    "methods",
+  );
+  assert.match(words, /declares no methods/);
+  assert.match(words, /authenticates with an API key/);
+  assert.match(words, /Permissions: Acme CRM API scopes documentation/);
 });
 
 test("Usage Logs words a failure, and a call MixOS blocked, the way the badges do", () => {

@@ -318,6 +318,11 @@ export function methodNote(
   m: ConnectorTelemetryDefinition,
   verdictOf: (scope: string) => ScopeVerdict,
   scopeOf: Map<string, ConnectorScope>,
+  /**
+   * Each person holds their own grant, and the verdict is the viewing
+   * admin's: someone else's may hold the scope, so the tip says whose it is.
+   */
+  userScoped = false,
 ): { tone: "neutral" | "warning" | "danger"; label: string; tip: string } | null {
   const scopes = m.scopes ?? [];
   const refused = scopes.filter((s) => verdictOf(s) === "refused");
@@ -331,7 +336,10 @@ export function methodNote(
     return {
       tone: "danger",
       label: "Scope refused",
-      tip: `The provider didn't grant ${named.join(", ")}, so it fails. Connect again and approve every permission.`,
+      tip: userScoped
+        ? `Your own grant doesn't include ${named.join(", ")}, so it fails when it runs as you. ` +
+          "Everyone connects their own account, so theirs may hold it. Connect again and approve every permission."
+        : `The provider didn't grant ${named.join(", ")}, so it fails. Connect again and approve every permission.`,
     };
   }
   return null;
@@ -419,12 +427,50 @@ function MethodsPanel({
     return STATUS_TO_VERDICT[statusByScope.get(scope) ?? ""] ?? "unused";
   };
   const scopesUrl = connector.auth?.scopesUrl;
-  const usesApiKey = connector.oauth === null && authenticates;
+  /*
+    What a credential saved on Configure may do, where only the provider's
+    console says: an API key, or an account's Basic credentials. An OAuth
+    connector's scopes come from the manifest instead, as "Scope refused" on
+    a method reports, so it has no such note.
+  */
+  const strategy = connector.auth?.strategy;
+  const consoleNote =
+    strategy === "apiKey"
+      ? "This connector authenticates with an API key. What that key is permitted to do was decided in the provider's own console and is not visible here — check it there."
+      : strategy === "basic"
+        ? "This connector signs in with HTTP Basic credentials. What that account is permitted to do was decided in the provider's own console and is not visible here — check it there."
+        : null;
+
+  /* Below the list, or in its place when there is none: neither is about a method. */
+  const foot = (
+    <>
+      {consoleNote && (
+        <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
+          {consoleNote}
+        </p>
+      )}
+
+      {/* What the provider says each permission allows: the place to look
+          when a method's scope was refused. */}
+      {scopesUrl && (
+        <p className="text-xs text-muted-foreground">
+          Permissions:{" "}
+          <DocLink
+            link={{
+              label: `${connector.displayName} API scopes documentation`,
+              url: scopesUrl,
+            }}
+          />
+        </p>
+      )}
+    </>
+  );
 
   if (connector.telemetry.length === 0) {
     return (
-      <div className="px-5 py-4">
+      <div className="space-y-3 px-5 py-4">
         <p className="text-sm text-muted-foreground">This connector declares no methods, so apps can call nothing through it.</p>
+        {foot}
       </div>
     );
   }
@@ -437,7 +483,7 @@ function MethodsPanel({
           floor is 4.5:1. */}
       <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
         {connector.telemetry.map((m, i) => {
-          const note = methodNote(m, verdictOf, scopeOf);
+          const note = methodNote(m, verdictOf, scopeOf, connector.userScoped === true);
           return (
             <li key={m.method} className={`px-3 py-2 ${i % 2 === 1 ? "bg-muted/60" : ""}`}>
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -468,27 +514,7 @@ function MethodsPanel({
         </p>
       )}
 
-      {usesApiKey && (
-        <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
-          This connector authenticates with an API key. What that key is
-          permitted to do was decided in the provider&apos;s own console and is
-          not visible here — check it there.
-        </p>
-      )}
-
-      {/* What the provider says each permission allows: the place to look
-          when a method's scope was refused. */}
-      {scopesUrl && (
-        <p className="text-xs text-muted-foreground">
-          Permissions:{" "}
-          <DocLink
-            link={{
-              label: `${connector.displayName} API scopes documentation`,
-              url: scopesUrl,
-            }}
-          />
-        </p>
-      )}
+      {foot}
     </div>
   );
 }

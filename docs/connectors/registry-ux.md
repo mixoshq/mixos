@@ -171,7 +171,7 @@ every app and every person:
 
 | | Badge |
 | --- | --- |
-| No call recorded | grey, **No calls in 90 days** (this install's `MIXOS_CONNECTOR_TELEMETRY_DAYS`), or **Not used yet** where every call is kept |
+| No call recorded | grey, **No calls in 90 days** (this install's `MIXOS_CONNECTOR_TELEMETRY_DAYS`), or **No recorded calls** where every call is kept, never "not used": an install that once kept fewer days has lost its older calls |
 | It worked | green, how long ago and the app that made it, the exact time on hover |
 | It failed | red, the failure in words — **Rate limited**, **Permission denied**, **Credentials rejected** — and what to do about it on hover |
 | MixOS refused it | red, **Blocked by MixOS:** and why — this app's limits leave it out, the app didn't ask to change data, budget used up, connector disabled |
@@ -192,9 +192,12 @@ words its rows the same way.
 
 **Scope refused** marks a method that needs a scope the provider didn't grant
 ([Scopes](scopes.md#which-methods-a-scope-decides)): the one warning that comes
-before a call fails. Below the list sit the link to the provider's scope
-documentation (`auth.scopesUrl`) and, for an API-key connector, a note that
-what the key may do was decided in the provider's console.
+before a call fails. On a user-scoped connector the grant is the viewing
+admin's own, and its tooltip says so: someone else's may hold the scope.
+Below the list, or in its place when the connector declares no methods, sit
+the link to the provider's scope documentation (`auth.scopesUrl`) and, for an
+API-key or HTTP Basic connector, a note that what the credential may do was
+decided in the provider's console.
 
 ---
 

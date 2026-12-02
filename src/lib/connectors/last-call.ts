@@ -152,8 +152,11 @@ export function describeRefusal(category: string | null): { label: string; tip: 
  * The badge for one method.
  *
  * `retentionDays` is how long this install keeps connector calls
- * (`connectorTelemetryRetention().days`): null when it keeps them all, and
- * then a method with no call has never been called.
+ * (`connectorTelemetryRetention().days`). Null, or a number too large to be
+ * one (`Infinity`, from a setting of hundreds of digits), means nothing is
+ * deleted now. Not that nothing ever was: an install that kept 90 days and
+ * then keeps all, or whose setting stopped parsing, has lost its older calls.
+ * So with no call on record the badge says that, never "not used".
  */
 export function describeLastCall(history: LastCallsState, method: string, retentionDays: number | null): LastCallBadge {
   if (history.state === "loading") {
@@ -171,8 +174,15 @@ export function describeLastCall(history: LastCallsState, method: string, retent
   }
   const call = history.calls[method];
   if (!call) {
-    return retentionDays === null
-      ? { kind: "text", tone: "neutral", label: "Not used yet", app: null, at: null, tip: null }
+    return retentionDays === null || !Number.isFinite(retentionDays)
+      ? {
+          kind: "text",
+          tone: "neutral",
+          label: "No recorded calls",
+          app: null,
+          at: null,
+          tip: "No call to it is on record.",
+        }
       : {
           kind: "text",
           tone: "neutral",
