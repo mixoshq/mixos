@@ -10,8 +10,8 @@
  *     credential, and so does a table that can't be read;
  *   - the activation gate checks them, not the shared row;
  *   - Connect for an app carries its slug in the sealed cookie, uses its own
- *     client, asks for the write scopes only if the app may write, and stores
- *     the grant and its scopes on the app's row alone;
+ *     client, asks for the scopes the shared grant does, write ones included,
+ *     and stores the grant and its scopes on the app's row alone;
  *   - renewing an app's token never touches the shared row, or the reverse,
  *     and eight concurrent requests renew it once;
  *   - Verify, save and remove are audited with the app;
@@ -333,7 +333,7 @@ describe("an app's own connector credentials", { skip }, () => {
     assert.deepEqual(seen.apiKeys, ["own-key"]);
   });
 
-  test("Connect for an app: its slug sealed in the cookie, its own client, writes only if it may", async () => {
+  test("Connect for an app: its slug sealed in the cookie, its own client, the shared grant's scopes", async () => {
     // Saved, as the shared save answers: a client, waiting for Connect.
     assert.equal(
       await p.configureAppCredentials(actor, OAUTH, OWN, { clientId: "own-cid", clientSecret: "own-secret" }),
@@ -353,12 +353,13 @@ describe("an app's own connector credentials", { skip }, () => {
     assert.equal(flow?.writes, true);
     assert.match(url.searchParams.get("scope") ?? "", /things:write/);
 
-    // An app that only reads gets no write scopes, whatever the connector declares.
+    // An app that only reads asks for them too: its facade, not its grant,
+    // keeps it to reads (src/lib/apps/connector-reach.ts).
     await p.configureAppCredentials(actor, OAUTH, SHARED, { clientId: "reader-cid", clientSecret: "reader-secret" });
     const reading = await p.startConnectorOAuth(OAUTH, session, returnTo, SHARED);
     assert.ok(reading.ok);
-    assert.equal(p.openFlowState(reading.sealedFlow)?.writes, false);
-    assert.doesNotMatch(new URL(reading.authorizeUrl).searchParams.get("scope") ?? "", /things:write/);
+    assert.equal(p.openFlowState(reading.sealedFlow)?.writes, true);
+    assert.match(new URL(reading.authorizeUrl).searchParams.get("scope") ?? "", /things:write/);
     await p.removeAppCredentials(actor, OAUTH, SHARED);
 
     // An app that doesn't declare it can't start one.

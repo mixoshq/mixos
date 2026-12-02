@@ -220,6 +220,57 @@ describe("Reach", { skip }, () => {
     assert.deepEqual(observed.unused, []);
   });
 
+  test("each declared method's latest call, whoever made it and however it went, through its own index", async () => {
+    const LAST = `last-${run}`;
+    await sql`
+      insert into public.telemetry_events
+        (source_type, source_slug, caller_app_slug, event_name, outcome, error_category, created_at)
+      values ('connector', ${LAST}, ${READER}, 'read', 'ok', null, now() - interval '2 hours'),
+             -- Later, by another app, and failed: it wins.
+             ('connector', ${LAST}, ${WRITER}, 'read', 'error', 'rate_limited', now() - interval '1 hour'),
+             ('connector', ${LAST}, ${READER}, 'write', 'error', 'forbidden', now() - interval '3 hours'),
+             -- Refused by the platform, and latest: it wins too.
+             ('connector', ${LAST}, ${WRITER}, 'write', 'refused', 'narrowed', now() - interval '2 hours'),
+             ('connector', ${LAST}, 'gone-app', 'list', 'ok', null, now() - interval '5 days'),
+             -- Not a method asked for, another connector's, and not a connector call.
+             ('connector', ${LAST}, ${READER}, 'undeclared', 'refused', 'undeclared', now()),
+             ('connector', ${OTHER}, ${READER}, 'never', 'ok', null, now()),
+             ('route', ${LAST}, ${READER}, 'never', 'ok', null, now())
+    `;
+
+    const last = await p.getLastMethodCalls([
+      { name: LAST, methods: ["read", "write", "list", "never"] },
+      { name: "unused", methods: ["x"] },
+      { name: "nothing-declared", methods: [] },
+    ]);
+    assert.ok(last);
+    const shape = Object.fromEntries(
+      Object.entries(last[LAST]).map(([method, c]) => [method, [c.appSlug, c.appName, c.outcome, c.category]]),
+    );
+    assert.deepEqual(shape, {
+      read: [WRITER, "Writer", "error", "rate_limited"],
+      write: [WRITER, "Writer", "refused", "narrowed"],
+      list: ["gone-app", null, "ok", null],
+    });
+    const hoursAgo = (Date.now() - last[LAST].read.at) / 3_600_000;
+    assert.ok(hoursAgo > 0.9 && hoursAgo < 1.1, `epoch millis, about an hour ago (${hoursAgo})`);
+    assert.deepEqual(last.unused, {});
+    assert.deepEqual(last["nothing-declared"], {});
+    assert.deepEqual(await p.getLastMethodCalls([]), {});
+
+    // Per method, the planner reaches the newest row through the index, not
+    // the connector's whole history.
+    const plan = await sql.begin(async (tx) => {
+      await tx`set local enable_seqscan = off`;
+      return tx`
+        explain select created_at from public.telemetry_events
+         where source_type = 'connector' and source_slug = ${LAST} and event_name = 'read'
+         order by created_at desc limit 1
+      `;
+    });
+    assert.match(plan.map((r) => r["QUERY PLAN"]).join("\n"), /idx_telemetry_events_connector_method/);
+  });
+
   test("with the apps' switches read from the table, who can change data", async () => {
     const active = await p.readAppActiveMap();
     assert.ok(active);
@@ -250,6 +301,7 @@ describe("Reach", { skip }, () => {
     await sql`alter table public.apps rename to apps_away`;
     try {
       assert.equal(await quietly(() => p.getObservedConnectorCalls([KEYED])), null);
+      assert.equal(await quietly(() => p.getLastMethodCalls([{ name: KEYED, methods: ["listItems"] }])), null);
       assert.equal(await quietly(() => p.readAppActiveMap()), null);
     } finally {
       await sql`alter table public.telemetry_events_away rename to telemetry_events`;

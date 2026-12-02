@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useState, useTransition, type ReactNode, useMemo } from "react";
+import { Suspense, use, useState, useTransition, type ReactNode, useMemo } from "react";
 import Image from "next/image";
 import {
   Check,
@@ -37,13 +37,20 @@ import {
   isScopeRequested,
   writeMethods,
 } from "@/lib/connectors/write-policy";
-import type { ObservedCalls } from "@/lib/connectors/reach";
+import type { LastMethodCalls, ObservedCalls } from "@/lib/connectors/reach";
+import {
+  describeFailure,
+  describeLastCall,
+  describeRefusal,
+  type LastCallBadge,
+  type LastCallsState,
+} from "@/lib/connectors/last-call";
 import type { ConnectorWithStatus } from "./connector-registry-list";
 import ConnectorReachSection from "./connector-reach-section";
 import type { AppCredentialActions } from "./app-credentials-panel";
 import type { SetAppLimits } from "./app-limits-panel";
 
-type DialogTab = "configure" | "apps" | "methods" | "scopes" | "logs";
+type DialogTab = "configure" | "apps" | "methods" | "logs";
 
 interface Props {
   connector: ConnectorWithStatus;
@@ -62,6 +69,10 @@ interface Props {
   onRemove?: () => void;
   /** What apps called through each connector lately, for the Reach section; the page streams it. */
   observed?: Promise<ObservedCalls | null>;
+  /** Each declared method's latest call, for the Methods tab's Last used badges; the page streams it. */
+  lastCalls?: Promise<LastMethodCalls | null>;
+  /** How many days of connector calls this install keeps; null for all of them. */
+  callRetentionDays?: number | null;
   /** Give one app its own credentials, from its Reach row. */
   appCredentialActions?: AppCredentialActions;
   /** An app whose own credentials to open on arrival: set by the way back from its Connect. */
@@ -91,19 +102,6 @@ const STATUS_LABEL: Record<ConnectorConfigState, string> = {
   "needs-authorization": "Needs authorization",
   unconfigured: "Not configured",
 };
-
-/** Read is neutral; anything that can write is not. */
-const SCOPE_TONE = {
-  read: "neutral",
-  write: "warning",
-  "read-write": "warning",
-} as const;
-
-const SCOPE_LABEL = {
-  read: "Read",
-  write: "Write",
-  "read-write": "Read+Write",
-} as const;
 
 const STATUS_TONE = {
   ready: "success",
@@ -262,7 +260,7 @@ function shortScopeId(scope: string): string {
   }
 }
 
-type ScopeVerdict = "held" | "refused" | "unused";
+export type ScopeVerdict = "held" | "refused" | "unused";
 
 /**
  * Whether one documented scope actually works for this connector.
@@ -312,127 +310,180 @@ function ScopeStatusIcon({ verdict }: { verdict: ScopeVerdict }) {
 }
 
 /**
- * That a scope comes with another one: the provider grants it as part of each
- * scope listed, and may name only that one in the grant.
- */
-function IncludedInPill({ scopes }: { scopes: string[] }) {
-  const names = scopes.map(shortScopeId);
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
-  const tip =
-    names.length === 1
-      ? `The provider grants it as part of ${list}, and may name only ${list} in the grant. Either one in the grant holds it.`
-      : `The provider grants it as part of ${list}, and may name only that scope in the grant. Any of them in the grant holds it.`;
-  return (
-    <InfoTooltip tip={tip}>
-      <StatusPill tone="neutral">Included in {names.join(", ")}</StatusPill>
-    </InfoTooltip>
-  );
-}
-
-/**
  * The one thing about a method an admin most needs to know before an app calls
- * it, or null when nothing stands in its way.
+ * it, or null when nothing stands in its way. Exported for its test: the tip
+ * renders only once the pill is hovered or focused.
  */
-function methodNote(
+export function methodNote(
   m: ConnectorTelemetryDefinition,
   verdictOf: (scope: string) => ScopeVerdict,
+  scopeOf: Map<string, ConnectorScope>,
+  /**
+   * Each person holds their own grant, and the verdict is the viewing
+   * admin's: someone else's may hold the scope, so the tip says whose it is.
+   */
+  userScoped = false,
 ): { tone: "neutral" | "warning" | "danger"; label: string; tip: string } | null {
   const scopes = m.scopes ?? [];
   const refused = scopes.filter((s) => verdictOf(s) === "refused");
   if (refused.length > 0) {
+    // In the provider's own words where the catalogue has them: what its
+    // consent screen called the permission that was left unticked.
+    const named = refused.map((s) => {
+      const description = scopeOf.get(s)?.description;
+      return description ? `${shortScopeId(s)} ("${description}")` : shortScopeId(s);
+    });
     return {
       tone: "danger",
       label: "Scope refused",
-      tip: `The provider didn't grant ${refused.map(shortScopeId).join(", ")}, so it fails. Connect again and approve every permission.`,
+      tip: userScoped
+        ? `Your own grant doesn't include ${named.join(", ")}, so it fails when it runs as you. ` +
+          "Everyone connects their own account, so theirs may hold it. Connect again and approve every permission."
+        : `The provider didn't grant ${named.join(", ")}, so it fails. Connect again and approve every permission.`,
     };
   }
   return null;
 }
 
 /**
- * Every method an app can call, each with the scopes it needs and what the
- * grant says about them: the Scopes tab's verdicts, joined to the calls they
- * decide. An admin reads here which calls a refused scope breaks, and which
- * scope a failing call was missing.
+ * When a method was last called and how it went, as one badge: grey for none,
+ * green with the app on a success, red with why on a failure or a refusal
+ * (lib/connectors/last-call.ts). The time is relative to the reader's clock, so
+ * it renders on the client, as `LogTime` does; the dash is the server's.
+ */
+function LastUsedBadge({ badge }: { badge: LastCallBadge }) {
+  const relative = useClientValue(() => (badge.at !== null ? formatRelative(badge.at) : null), null);
+  const exact = useClientValue(() => (badge.at !== null ? new Date(badge.at).toLocaleString() : null), null);
+  const words =
+    badge.kind === "called"
+      ? `${relative ?? "—"}${badge.app ? ` · ${badge.app}` : ""}`
+      : badge.label;
+  // Who and when, beside why: a failure's badge carries no time of its own.
+  const context =
+    badge.at !== null && exact
+      ? `${badge.kind === "called" ? "Called" : "Last call"} ${exact}${badge.app ? ` by ${badge.app}` : ""}.`
+      : null;
+  const tip = [badge.tip, context].filter(Boolean).join(" ");
+  const pill = <StatusPill tone={badge.tone}>{words}</StatusPill>;
+  return tip ? <InfoTooltip tip={tip}>{pill}</InfoTooltip> : pill;
+}
+
+/**
+ * The Methods tab, with each method's last call once it arrives: the page
+ * streams the history, so the list renders at once, each badge reading as
+ * loading until then. Without one to read, as when it is rendered alone, the
+ * badges say the history is unavailable rather than that nothing was called.
+ */
+function MethodsTab(props: Omit<MethodsPanelProps, "history"> & { lastCalls?: Promise<LastMethodCalls | null> }) {
+  const { lastCalls, ...rest } = props;
+  if (!lastCalls) return <MethodsPanel {...rest} history={{ state: "unknown" }} />;
+  return (
+    <Suspense fallback={<MethodsPanel {...rest} history={{ state: "loading" }} />}>
+      <StreamedMethodsPanel {...rest} lastCalls={lastCalls} />
+    </Suspense>
+  );
+}
+
+function StreamedMethodsPanel({
+  lastCalls,
+  ...rest
+}: Omit<MethodsPanelProps, "history"> & { lastCalls: Promise<LastMethodCalls | null> }) {
+  const all = use(lastCalls);
+  const calls = all?.[rest.connector.name];
+  return <MethodsPanel {...rest} history={calls ? { state: "read", calls } : { state: "unknown" }} />;
+}
+
+interface MethodsPanelProps {
+  connector: ConnectorWithStatus;
+  catalogue: ConnectorScope[];
+  statusByScope: Map<string, string>;
+  authenticates: boolean;
+  history: LastCallsState;
+  /** How many days of connector calls this install keeps; null for all of them. */
+  retentionDays: number | null;
+}
+
+/**
+ * Every method an app can call, with what happened the last time one did, and
+ * the one thing worth knowing before any does: a scope the provider refused.
  *
- * A method whose manifest entry names no `scopes` says so rather than guessing
- * from the catalogue: a read could need any of the read scopes, and a wrong
- * answer here is worse than none.
+ * The latest call wins, whoever made it, across every app and every person. A
+ * refused scope is read from the grant snapshot (`connector_scope_status`):
+ * for a user-scoped connector that is the admin's own grant.
  */
 function MethodsPanel({
   connector,
   catalogue,
   statusByScope,
   authenticates,
-}: {
-  connector: ConnectorWithStatus;
-  catalogue: ConnectorScope[];
-  statusByScope: Map<string, string>;
-  authenticates: boolean;
-}) {
+  history,
+  retentionDays,
+}: MethodsPanelProps) {
   const scopeOf = new Map(catalogue.map((s) => [s.scope, s]));
-  /** The Scopes tab's verdict for one scope, on this install. */
+  /** The grant's verdict for one scope, on this install. */
   const verdictOf = (scope: string): ScopeVerdict => {
     const entry = scopeOf.get(scope);
     if (!entry || !isScopeRequested(entry, true)) return "unused";
     return STATUS_TO_VERDICT[statusByScope.get(scope) ?? ""] ?? "unused";
   };
-  const declaresScopes = connector.telemetry.some((m) => m.scopes !== undefined);
+  const scopesUrl = connector.auth?.scopesUrl;
+  /*
+    What a credential saved on Configure may do, where only the provider's
+    console says: an API key, or an account's Basic credentials. An OAuth
+    connector's scopes come from the manifest instead, as "Scope refused" on
+    a method reports, so it has no such note.
+  */
+  const strategy = connector.auth?.strategy;
+  const consoleNote =
+    strategy === "apiKey"
+      ? "This connector authenticates with an API key. What that key is permitted to do was decided in the provider's own console and is not visible here — check it there."
+      : strategy === "basic"
+        ? "This connector signs in with HTTP Basic credentials. What that account is permitted to do was decided in the provider's own console and is not visible here — check it there."
+        : null;
+
+  /* Below the list, or in its place when there is none: neither is about a method. */
+  const foot = (
+    <>
+      {consoleNote && (
+        <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
+          {consoleNote}
+        </p>
+      )}
+
+      {/* What the provider says each permission allows: the place to look
+          when a method's scope was refused. */}
+      {scopesUrl && (
+        <p className="text-xs text-muted-foreground">
+          Permissions:{" "}
+          <DocLink
+            link={{
+              label: `${connector.displayName} API scopes documentation`,
+              url: scopesUrl,
+            }}
+          />
+        </p>
+      )}
+    </>
+  );
 
   if (connector.telemetry.length === 0) {
     return (
-      <div className="px-5 py-4">
+      <div className="space-y-3 px-5 py-4">
         <p className="text-sm text-muted-foreground">This connector declares no methods, so apps can call nothing through it.</p>
+        {foot}
       </div>
     );
   }
 
   return (
     <div className="space-y-3 px-5 py-4">
-      {authenticates && declaresScopes && !connector.access.grantedKnown && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
-          {connector.userScoped
-            ? "Each person holds their own grant, and you haven't connected your own account yet"
-            : "Nobody has connected this yet"}
-          , so whether the provider grants each scope below is unknown until someone does.
-        </p>
-      )}
-
-      {/* The Scopes tab's key, worded for a method: the same three icons. */}
-      {authenticates && declaresScopes && (
-        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {[
-            {
-              verdict: "held" as const,
-              label: "Granted",
-              tip: "The provider granted it, so calls needing it can work.",
-            },
-            {
-              verdict: "refused" as const,
-              label: "Refused",
-              tip: "This connector asks for it and the provider didn't grant it. Calls needing it fail until someone connects again and approves it.",
-            },
-            {
-              verdict: "unused" as const,
-              label: "Unknown",
-              tip: "Not known on this install: nobody has connected yet, or this connector doesn't ask for it.",
-            },
-          ].map((item) => (
-            <InfoTooltip key={item.verdict} tip={item.tip}>
-              <span className="inline-flex items-center gap-1">
-                <ScopeStatusIcon verdict={item.verdict} />
-                {item.label}
-              </span>
-            </InfoTooltip>
-          ))}
-        </div>
-      )}
-
-      {/* Striped as the Scopes tab is, for the same reason, and at the same
-          ceiling: `text-muted-foreground` on `bg-muted/60` is 4.51:1. */}
+      {/* Striped rather than spaced, so the eye carries a method across to its
+          badge. 60% is the ceiling, not a taste call: `text-muted-foreground`
+          on `bg-muted/60` is 4.51:1 in this theme, 4.46:1 at 75%, and the
+          floor is 4.5:1. */}
       <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
         {connector.telemetry.map((m, i) => {
-          const note = methodNote(m, verdictOf);
+          const note = methodNote(m, verdictOf, scopeOf, connector.userScoped === true);
           return (
             <li key={m.method} className={`px-3 py-2 ${i % 2 === 1 ? "bg-muted/60" : ""}`}>
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -448,25 +499,10 @@ function MethodsPanel({
               {m.description && (
                 <span className="mt-0.5 block text-xs text-muted-foreground">{m.description}</span>
               )}
-              {authenticates && (
-                <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                  <span className="text-muted-foreground">Needs</span>
-                  {m.scopes === undefined ? (
-                    <span className="text-muted-foreground">scopes not declared</span>
-                  ) : m.scopes.length === 0 ? (
-                    <span className="text-muted-foreground">no scope</span>
-                  ) : (
-                    m.scopes.map((scope) => (
-                      <span key={scope} className="inline-flex items-center gap-1">
-                        <ScopeStatusIcon verdict={verdictOf(scope)} />
-                        <span className="font-mono text-foreground" title={scope}>
-                          {shortScopeId(scope)}
-                        </span>
-                      </span>
-                    ))
-                  )}
-                </span>
-              )}
+              <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                <span className="text-muted-foreground">Last used</span>
+                <LastUsedBadge badge={describeLastCall(history, m.method, retentionDays)} />
+              </span>
             </li>
           );
         })}
@@ -477,8 +513,26 @@ function MethodsPanel({
           This connector reaches a public API and authenticates with nothing, so its methods need no permissions.
         </p>
       )}
+
+      {foot}
     </div>
   );
+}
+
+/** A Usage Logs row's result: a tick, or why it failed or was blocked, in words. */
+function LogResult({ outcome, category }: { outcome: "ok" | "error" | "refused" | null; category: string | null }) {
+  if (outcome === "ok") {
+    return <Check role="img" aria-label="Succeeded" className="h-4 w-4 text-success" />;
+  }
+  if (outcome === "error" || outcome === "refused") {
+    const { label, tip } = outcome === "error" ? describeFailure(category) : describeRefusal(category);
+    return (
+      <InfoTooltip tip={tip}>
+        <StatusPill tone="danger">{label}</StatusPill>
+      </InfoTooltip>
+    );
+  }
+  return <span className="text-xs text-muted-foreground">—</span>;
 }
 
 /** A note the manifest attaches to one step, shown at the control it concerns. */
@@ -625,6 +679,8 @@ export default function ConnectorConfigureDialog({
   testAction,
   onRemove,
   observed,
+  lastCalls,
+  callRetentionDays = null,
   appCredentialActions,
   initialApp = null,
   setAppLimits,
@@ -649,6 +705,17 @@ export default function ConnectorConfigureDialog({
    * every step is done; pressing it brings the summary back.
    */
   const [resetting, setResetting] = useState(false);
+  /**
+   * A Verify that passed in this dialog, and the admin still on Configure:
+   * "Set up and working" answers that button, so it shows then and only then.
+   * Moving to another tab ends it, and a connector set up before the dialog
+   * opened never shows it: the summary's rows already say it works.
+   */
+  const [justVerified, setJustVerified] = useState(false);
+  function changeTab(next: DialogTab) {
+    setJustVerified(false);
+    setTab(next);
+  }
 
   const { oauth, setup, state, verification } = connector;
   const isOAuth = oauth !== null;
@@ -664,18 +731,6 @@ export default function ConnectorConfigureDialog({
     () => connector.auth?.scopes ?? [],
     [connector.auth],
   );
-  /**
-   * Each scope another one includes, with the scopes that include it. Read from
-   * the manifest: the verdict already counts them (`heldScopes`), and the pill
-   * says why a scope the provider didn't name reads as granted.
-   */
-  const includedIn = useMemo(() => {
-    const by = new Map<string, string[]>();
-    for (const s of catalogue) {
-      for (const included of s.includes ?? []) by.set(included, [...(by.get(included) ?? []), s.scope]);
-    }
-    return by;
-  }, [catalogue]);
   /**
    * Only what this connector actually asks for, for the consent step: every
    * scope it requests, its write scopes included, since nothing here is
@@ -1137,7 +1192,10 @@ export default function ConnectorConfigureDialog({
             // the wizard up, with the reason above. Clearing the pin here
             // would only risk a flash of step one while the revalidated props
             // are still in flight.
-            if (result.ok) setResetting(false);
+            if (result.ok) {
+              setResetting(false);
+              setJustVerified(true);
+            }
           })
         }
         busy={testing}
@@ -1149,8 +1207,6 @@ export default function ConnectorConfigureDialog({
     ),
   });
 
-  /** The provider's scope reference page, cited under the capability list. */
-  const scopesUrl = connector.auth?.scopesUrl;
   /** A public API: no credential, so no permissions and no scope page. */
   const authenticates = (connector.auth?.strategy ?? "none") !== "none";
 
@@ -1158,7 +1214,6 @@ export default function ConnectorConfigureDialog({
     { key: "configure", label: "Configure" },
     { key: "apps", label: "Apps" },
     { key: "methods", label: "Methods" },
-    { key: "scopes", label: "Scopes" },
     { key: "logs", label: "Usage Logs" },
   ];
 
@@ -1245,7 +1300,7 @@ export default function ConnectorConfigureDialog({
           <FolderTabs
             items={tabs}
             active={tab}
-            onChange={setTab}
+            onChange={changeTab}
             surface="card"
           />
           <span className="flex shrink-0 items-center gap-1.5">
@@ -1313,168 +1368,14 @@ export default function ConnectorConfigureDialog({
         )}
 
         {tab === "methods" && (
-          <MethodsPanel
+          <MethodsTab
             connector={connector}
             catalogue={catalogue}
             statusByScope={statusByScope}
             authenticates={authenticates}
+            lastCalls={lastCalls}
+            retentionDays={callRetentionDays}
           />
-        )}
-
-        {tab === "scopes" && (
-          <div className="space-y-4 px-5 py-4">
-            <section>
-              {/*
-                First thing on the tab, because it explains why every row below
-                resolves to the same value. Read after the key, it arrives once
-                the reader has already tried to make sense of fourteen unknowns.
-              */}
-              {catalogue.length > 0 && !connector.access.grantedKnown && (
-                <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
-                  {connector.userScoped
-                    ? "Each person holds their own grant, and these verdicts are for yours. You have not connected your own account yet, so every scope reads as unknown until you do"
-                    : "Nobody has connected this yet, so there is no grant to check against. Every scope reads as unknown until someone does"}{" "}
-                  — which is not the same as having been refused.
-                </p>
-              )}
-
-              {/*
-                The key sits above the table, not below it: the icons mean
-                nothing on first read, and a key you meet after scanning
-                fourteen rows is a key you needed fourteen rows ago.
-              */}
-              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-                {catalogue.length > 0 && (
-                  <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    {[
-                      {
-                        verdict: "held" as const,
-                        label: "Granted",
-                        tip: "This connector asks for it and the provider granted it, by name or with a scope that includes it. Calls needing it will work.",
-                      },
-                      {
-                        verdict: "refused" as const,
-                        label: "Refused",
-                        tip: "This connector asks for it and the provider did not grant it — most often because it was unticked on the consent screen, or because the connector was updated to ask for more than the existing grant covers. Reconnect and approve every permission.",
-                      },
-                      {
-                        verdict: "unused" as const,
-                        label: "Unknown",
-                        tip: "This API documents it, but this connector never asks for it. Not a fault — simply not part of what this connector does.",
-                      },
-                    ].map((item) => (
-                      <InfoTooltip key={item.verdict} tip={item.tip}>
-                        <span className="inline-flex items-center gap-1">
-                          <ScopeStatusIcon verdict={item.verdict} />
-                          {item.label}
-                        </span>
-                      </InfoTooltip>
-                    ))}
-                  </span>
-                )}
-              </div>
-
-              {catalogue.length === 0 ? (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {authenticates
-                    ? "This connector declares no scopes. A developer adds them by running the scopes refresh against the provider's own documentation."
-                    : "This connector reaches a public API and authenticates with nothing, so there are no permissions to grant or check."}
-                </p>
-              ) : (
-                /* Striped rather than spaced: fourteen two-line rows read as one
-                   wall of text, and a band per row is what lets the eye carry a
-                   scope across to its verdict on the right. */
-                <ul className="mt-2 divide-y divide-border overflow-hidden rounded-md border border-border">
-                  {catalogue.map((sc, i) => {
-                    const verdict: ScopeVerdict = isScopeRequested(sc, true)
-                      ? (STATUS_TO_VERDICT[statusByScope.get(sc.scope) ?? ""] ??
-                        "unused")
-                      : "unused";
-                    return (
-                      <li
-                        key={sc.scope}
-                        /*
-                          60% is the ceiling, not a taste call. Measured against
-                          this theme's tokens, `text-muted-foreground` — which
-                          both the description and an unused row's id use — sits
-                          on the stripe at 4.51:1 here, 4.46:1 at 75%, and 4.34:1
-                          on solid `bg-muted`. The floor is 4.5:1, so a darker
-                          band would push the very text it is meant to make
-                          readable under it.
-                        */
-                        className={`flex items-start gap-2 px-3 py-2 ${
-                          i % 2 === 1 ? "bg-muted/60" : ""
-                        }`}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            {/* The id leads: it is what the provider's console
-                                and its docs both call this scope, so it is what
-                                someone scanning for one is looking for. */}
-                            <span
-                              title={sc.scope}
-                              className={`break-all font-mono text-sm ${
-                                verdict === "unused"
-                                  ? "text-muted-foreground"
-                                  : "text-foreground"
-                              }`}
-                            >
-                              {shortScopeId(sc.scope)}
-                            </span>
-                            {sc.access && (
-                              <StatusPill tone={SCOPE_TONE[sc.access]}>
-                                {SCOPE_LABEL[sc.access]}
-                              </StatusPill>
-                            )}
-                            {/* Granted with a broader scope, which may be
-                                the only one the provider names. */}
-                            {includedIn.has(sc.scope) && (
-                              <IncludedInPill scopes={includedIn.get(sc.scope)!} />
-                            )}
-                          </span>
-                          {sc.description && (
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                              {sc.description}
-                            </span>
-                          )}
-                        </span>
-                        <span className="mt-0.5">
-                          <ScopeStatusIcon verdict={verdict} />
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              {/*
-                No Refresh button, deliberately. The catalogue is committed to
-                connector.json and changes only when a developer runs the scopes
-                refresh and ships the diff — so there is nothing here for an
-                admin to re-read, and a button implying otherwise would be a
-                control that cannot affect what is on screen.
-              */}
-              {scopesUrl && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Source:{" "}
-                  <DocLink
-                    link={{
-                      label: `${connector.displayName} API scopes documentation`,
-                      url: scopesUrl,
-                    }}
-                  />
-                </p>
-              )}
-
-              {!isOAuth && authenticates && (
-                <p className="mt-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
-                  This connector authenticates with an API key. What that key is
-                  permitted to do was decided in the provider&apos;s own console
-                  and is not visible here — check it there.
-                </p>
-              )}
-            </section>
-          </div>
         )}
 
         {tab === "logs" && (
@@ -1531,21 +1432,7 @@ export default function ConnectorConfigureDialog({
                           {row.method}
                         </td>
                         <td className="py-1.5">
-                          {row.outcome === "ok" ? (
-                            <Check
-                              role="img"
-                              aria-label="Succeeded"
-                              className="h-4 w-4 text-success"
-                            />
-                          ) : row.outcome === "error" ? (
-                            <StatusPill tone="danger">
-                              {row.errorCategory ?? "failed"}
-                            </StatusPill>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              —
-                            </span>
-                          )}
+                          <LogResult outcome={row.outcome} category={row.errorCategory} />
                         </td>
                       </tr>
                     ))}
@@ -1565,20 +1452,23 @@ export default function ConnectorConfigureDialog({
           */}
           {summaryVisible && (
             <div className="space-y-4">
-              <p className="flex flex-wrap items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-foreground">
-                <Check className="h-4 w-4 shrink-0 text-success" aria-hidden />
-                <span className="font-medium">Set up and working</span>
-                {configuredText && (
-                  <span className="text-muted-foreground">
-                    Configured {configuredText}
-                    {verification.configuredBy
-                      ? ` by ${verification.configuredBy}`
-                      : ""}
-                  </span>
-                )}
-              </p>
+              {justVerified && (
+                <p className="flex flex-wrap items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-foreground">
+                  <Check className="h-4 w-4 shrink-0 text-success" aria-hidden />
+                  <span className="font-medium">Set up and working</span>
+                </p>
+              )}
 
               <dl className="divide-y divide-border rounded-md border border-border text-sm">
+                {/* When and by whom, which the banner used to carry: it
+                    shows only right after a Verify now, and this doesn't
+                    stop being true when it goes. */}
+                {configuredText && (
+                  <SummaryRow label="Configured">
+                    {configuredText}
+                    {verification.configuredBy ? ` by ${verification.configuredBy}` : ""}
+                  </SummaryRow>
+                )}
                 {hasCredentials && (
                   <SummaryRow label="Credentials">
                     {credentialNames} saved

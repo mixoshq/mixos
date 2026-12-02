@@ -18,8 +18,8 @@ import type { ConnectorAuthPolicy, ConnectorManifest } from "./types";
  * A tenant connector has one credential set, shared by every app that
  * declares it (./config.ts). An admin can give one app its own instead, so
  * that app reaches the provider only with what that credential allows: a
- * narrower API key, or an OAuth grant of its own whose consent asked for the
- * write scopes only if the app may change data.
+ * narrower API key, or an OAuth grant of its own, on its own client, whose
+ * consent asks for the scopes the shared grant's does.
  *
  * Where it wins: everywhere the app's code reaches the connector
  * (`loadTenantConnectors`, src/lib/apps/context.ts), its activation gate

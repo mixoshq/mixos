@@ -23,7 +23,9 @@ lying.
 a scope that was refused, and the case that matters most — a connector that
 *can* write and simply has not yet — is exactly the one usage-derived answers
 miss. Under-reporting is the single failure a permissions view cannot have.
-Usage lives on its own tab, under its own heading, and says so in words.
+So usage is never read as permission: on the connector dialog's Methods tab a
+method's **Last used** badge reports what happened, and **Scope refused**
+beside it reports what the grant says, each in its own words.
 
 ---
 
@@ -182,14 +184,20 @@ answer would report one user's refusal as everybody's.
 | ✗ **Refused** | requested, and **not** in the grant |
 | ? **Unknown** | this API documents it; this connector never asks for it |
 
+The registry shows one of the three: a Refused scope marks every method that
+needs it **Scope refused** ([below](#which-methods-a-scope-decides)), and the
+Configure tab's summary marks each scope the connector requests on its Access
+row. The rest of the catalogue isn't listed: a scope this connector never asks
+for is nothing for an admin to act on.
+
 A provider may leave `scope` out of its token response when it granted exactly
 what was requested (RFC 6749 §5.1). That is recorded as a grant of every
 requested scope, not as a grant of none.
 
-A scope another one includes carries a pill on the Scopes tab, **Included in**
-that scope, so a Granted row the provider's grant doesn't name explains itself.
-The verdict is recorded at the callback like any other: one taken before the
-connector declared `includes` reads Refused until someone connects again.
+A scope another one includes is Granted when the grant names the scope that
+includes it, even where the provider's grant doesn't name it. The verdict is
+recorded at the callback like any other: one taken before the connector
+declared `includes` reads Refused until someone connects again.
 
 **Refused is the one that earns the feature.** It happens when someone unticks a
 permission on the consent screen, when a workspace policy narrows the grant, or
@@ -206,21 +214,19 @@ report a dozen failures on a perfectly healthy connector.
 
 A verdict says what the grant holds; it doesn't say which calls that breaks.
 Each `telemetry` entry can name the scopes its method needs (`scopes`, see
-[Telemetry](telemetry.md)), and the connector dialog's **Methods** tab shows
-every method with those scopes and the verdict on each. A method also says, when
-it applies:
+[Telemetry](telemetry.md)), and the connector dialog's **Methods** tab marks a
+method **Scope refused** when one of them is ✗ above: it fails until someone
+connects again and approves it. The pill's tooltip names the scope, with the
+provider's own description of it where the catalogue has one, since that is
+what the consent screen called the permission that was left unticked.
 
-- **Off while read-only** — it changes data and changes aren't allowed, so the
-  platform refuses it before the provider is asked;
-- **Works once changes are allowed** — it only reads, but needs a scope this
-  connector requests only with `"write"` (Google Sheets' data-filter reads take
-  `spreadsheets`, never `spreadsheets.readonly`), so the provider refuses it
-  until changes are allowed;
-- **Scope refused** — one of its scopes is ✗ above, so it fails until someone
-  connects again and approves it.
+A method with no `scopes` is never marked: the platform doesn't guess which of
+the read scopes a read needs.
 
-A method with no `scopes` reads "scopes not declared": the platform doesn't
-guess which of the read scopes a read needs.
+The mark is the one warning that comes before a call fails. Beside it, each
+method's **Last used** badge says what its latest call did
+([Registry UX](registry-ux.md#the-methods-tab)): the mark predicts a failure,
+the badge reports one.
 
 ---
 

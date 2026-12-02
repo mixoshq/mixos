@@ -578,8 +578,8 @@ const connectorTelemetryEventSchema = z.strictObject({
    * method takes "one of" several, this names the one this connector asks for
    * and relies on.
    *
-   * What joins the Scopes tab to the methods: an admin sees which calls a
-   * refused scope breaks, and which scope a failing call was missing. Optional,
+   * What joins the grant to the methods: the Methods tab marks each call a
+   * refused scope breaks "Scope refused", and names the scope. Optional,
    * and not part of the contract an app is built against, so declaring it
    * needs no new version (src/lib/connectors/requirements.ts).
    */

@@ -23,7 +23,9 @@ export interface ConnectorLogEntry {
   appSlug: string | null;
   /** Display name of the user whose request drove it, when there was one. */
   userName: string | null;
-  outcome: "ok" | "error" | null;
+  /** `refused`: the platform stopped it before the connector ran it. */
+  outcome: "ok" | "error" | "refused" | null;
+  /** A failure's ConnectorError category, or why the platform refused it. */
   errorCategory: string | null;
   at: number;
 }
@@ -70,7 +72,7 @@ export async function getConnectorLog(
         event_name: string;
         caller_app_slug: string | null;
         display_name: string | null;
-        outcome: "ok" | "error" | null;
+        outcome: "ok" | "error" | "refused" | null;
         error_category: string | null;
         created_at: Date;
       }[]

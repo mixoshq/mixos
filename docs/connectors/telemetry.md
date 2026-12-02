@@ -29,8 +29,10 @@ for that operation. Where it says "one of" several, name the one you request.
 The build refuses a name that isn't in `auth.scopes` or is never requested, and
 warns about a read that needs a scope requested only with `"write"`: some
 providers authorize a read only with their read-write scope, and such a read
-fails on an install that is read-only. The Methods tab shows each method's
-scopes with whether the grant holds them; see [Scopes](scopes.md#which-methods-a-scope-decides).
+fails on an install that is read-only. The Methods tab marks a method whose
+scope the grant doesn't hold **Scope refused**; see [Scopes](scopes.md#which-methods-a-scope-decides).
+The same tab's **Last used** badge is read from the calls this records
+([Registry UX](registry-ux.md#the-methods-tab)).
 Declaring them is not part of the contract an app is built against, so it needs
 no new version.
 

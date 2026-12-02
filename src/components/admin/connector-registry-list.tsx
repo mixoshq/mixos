@@ -15,7 +15,7 @@ import {
   describeDependents,
   type ConnectorDependents,
 } from "@/lib/connectors/dependents";
-import type { ConnectorReach, ObservedCalls, OwnCredentialStatus } from "@/lib/connectors/reach";
+import type { ConnectorReach, LastMethodCalls, ObservedCalls, OwnCredentialStatus } from "@/lib/connectors/reach";
 import type { AppCredentialActions } from "./app-credentials-panel";
 import type { SetAppLimits } from "./app-limits-panel";
 import type { ConnectorConfigState } from "@/lib/connectors/status";
@@ -46,7 +46,7 @@ export interface ConnectorOAuthStatus {
   /**
    * Every scope the provider documents, each flagged `requested`. The consent
    * screen only ever asks for the requested subset; the rest is the catalogue
-   * the Scopes tab renders.
+   * the grant snapshot is taken against (lib/connectors/scope-status.ts).
    */
   scopes: ConnectorScope[];
 }
@@ -131,6 +131,13 @@ interface Props {
    * after the page: null when telemetry couldn't be read.
    */
   observed?: Promise<ObservedCalls | null>;
+  /**
+   * Each declared method's latest call, for the Methods tab's Last used
+   * badges, streamed in after the page: null when telemetry couldn't be read.
+   */
+  lastCalls?: Promise<LastMethodCalls | null>;
+  /** How many days of connector calls this install keeps; null for all of them. */
+  callRetentionDays?: number | null;
   /** Give one app its own credentials for a connector, from its Reach row. */
   appCredentialActions?: AppCredentialActions;
   /** With `initialOpen`: the app whose own credentials to open, after their Connect. */
@@ -165,6 +172,8 @@ export default function ConnectorRegistryList({
   switchAction,
   resetAction,
   observed,
+  lastCalls,
+  callRetentionDays = null,
   appCredentialActions,
   initialApp = null,
   setAppLimits,
@@ -416,6 +425,8 @@ export default function ConnectorRegistryList({
           configureAction={configureAction}
           testAction={testAction}
           observed={observed}
+          lastCalls={lastCalls}
+          callRetentionDays={callRetentionDays}
           appCredentialActions={appCredentialActions}
           initialApp={openedFromUrl ? initialApp : null}
           setAppLimits={setAppLimits}
