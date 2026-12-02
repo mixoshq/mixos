@@ -263,3 +263,9 @@ id, the callback writing that app's row alone, and the scope snapshot with
   tab before). A connector with no methods still shows the note and the
   scope documentation link. On a user-scoped connector, "Scope refused"
   says the grant is the admin's own.
+- **From the second review:** "Permission denied" says where the permission
+  is granted by how the connector signs in (Connect for browser OAuth, the
+  provider's console otherwise); the wording tables read only their own keys,
+  since a category is whatever a thrown error carried; and the Methods tab
+  says so when no grant is on record yet, so no "Scope refused" doesn't pass
+  for every scope granted.

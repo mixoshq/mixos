@@ -4,6 +4,7 @@
 
 import type { ConnectorErrorCategory } from "./errors";
 import type { LastMethodCall } from "./reach";
+import type { ConnectorAuthStrategy } from "./types";
 
 /**
  * What the Last used badge on the connector dialog's Methods tab says about one
@@ -67,7 +68,8 @@ const FAILURES: Record<ConnectorErrorCategory, { label: string; tip: string }> =
   },
   forbidden: {
     label: "Permission denied",
-    tip: "The credentials work but lack a permission this call needs. Connect again and approve every permission.",
+    // What to do depends on how it signs in: see `forbiddenTip`.
+    tip: "The credentials work but lack a permission this call needs.",
   },
   rate_limited: {
     label: "Rate limited",
@@ -135,14 +137,44 @@ const REFUSALS: Record<string, { reason: string; tip: string }> = {
 
 const UNKNOWN_REFUSAL = { tip: "MixOS refused the call before the connector ran it." };
 
-/** A failure's words, for the badge and for Usage Logs. */
-export function describeFailure(category: string | null): { label: string; tip: string } {
-  return (category !== null && FAILURES[category as ConnectorErrorCategory]) || UNKNOWN_FAILURE;
+/**
+ * Where a missing permission is granted. Through Connect for a connector an
+ * admin authorizes in the browser; in the provider's console for an API key,
+ * an account's Basic credentials, or a client-credentials app registration,
+ * none of which has a consent screen here.
+ */
+function forbiddenTip(strategy: ConnectorAuthStrategy | undefined): string {
+  const base = FAILURES.forbidden.tip;
+  if (strategy === "oauth2_authorization_code") return `${base} Connect again and approve every permission.`;
+  if (strategy !== undefined) return `${base} Give the credential that permission in the provider's console.`;
+  return `${base} Connect again and approve every permission, or give it that permission in the provider's console.`;
+}
+
+/**
+ * A key of `table` itself, never one it inherits. The category is whatever
+ * string a thrown error carried (`categoryOf`, src/lib/apps/telemetry.ts), so
+ * `constructor` or `__proto__` must read as unknown, not as Object's own.
+ */
+function own<T>(table: Record<string, T>, key: string | null): T | undefined {
+  return key !== null && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
+/**
+ * A failure's words, for the badge and for Usage Logs. `strategy` is how the
+ * connector signs in, which decides what a missing permission asks for.
+ */
+export function describeFailure(
+  category: string | null,
+  strategy?: ConnectorAuthStrategy,
+): { label: string; tip: string } {
+  const known = own<{ label: string; tip: string }>(FAILURES, category);
+  if (!known) return UNKNOWN_FAILURE;
+  return category === "forbidden" ? { label: known.label, tip: forbiddenTip(strategy) } : known;
 }
 
 /** A refusal's words, for the badge and for Usage Logs. */
 export function describeRefusal(category: string | null): { label: string; tip: string } {
-  const known = category !== null ? REFUSALS[category] : undefined;
+  const known = own(REFUSALS, category);
   return known
     ? { label: `Blocked by MixOS: ${known.reason}`, tip: known.tip }
     : { label: "Blocked by MixOS", tip: UNKNOWN_REFUSAL.tip };
@@ -157,8 +189,15 @@ export function describeRefusal(category: string | null): { label: string; tip: 
  * deleted now. Not that nothing ever was: an install that kept 90 days and
  * then keeps all, or whose setting stopped parsing, has lost its older calls.
  * So with no call on record the badge says that, never "not used".
+ *
+ * `strategy` is how the connector signs in, for a failure's advice.
  */
-export function describeLastCall(history: LastCallsState, method: string, retentionDays: number | null): LastCallBadge {
+export function describeLastCall(
+  history: LastCallsState,
+  method: string,
+  retentionDays: number | null,
+  strategy?: ConnectorAuthStrategy,
+): LastCallBadge {
   if (history.state === "loading") {
     return { kind: "text", tone: "neutral", label: "Reading calls…", app: null, at: null, tip: null };
   }
@@ -172,7 +211,7 @@ export function describeLastCall(history: LastCallsState, method: string, retent
       tip: "The record of calls couldn't be read, so whether this was called is unknown.",
     };
   }
-  const call = history.calls[method];
+  const call = own(history.calls, method);
   if (!call) {
     return retentionDays === null || !Number.isFinite(retentionDays)
       ? {
@@ -195,7 +234,7 @@ export function describeLastCall(history: LastCallsState, method: string, retent
   // The registry's name for the app, its slug for one this build doesn't carry.
   const app = call.appName ?? call.appSlug;
   if (call.outcome === "error") {
-    const { label, tip } = describeFailure(call.category);
+    const { label, tip } = describeFailure(call.category, strategy);
     return { kind: "text", tone: "danger", label, app, at: call.at, tip };
   }
   if (call.outcome === "refused") {

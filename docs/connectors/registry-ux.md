@@ -71,8 +71,10 @@ Everything else on all four tabs is derived from data the platform already
 holds. **Usage Logs takes no authoring at all** — declare your methods in
 `telemetry` (which invariant 16 requires anyway) and the log populates itself.
 **Apps takes none either**: its Reach section comes from other apps'
-manifests, their switches and the recorded calls. **Scopes** lists `auth.scopes`,
-which `scripts/check-scopes.ts` writes from your `auth.scopesUrl`. Where the
+manifests, their switches and the recorded calls. The scope catalogue,
+`auth.scopes`, is no tab of its own: `scripts/check-scopes.ts` writes it from
+your `auth.scopesUrl`, each grant is checked against it, and a method needing
+a scope the grant lacks reads **Scope refused** on the Methods tab. Where the
 provider grants one scope as part of another, add `includes` to the broader
 entry by hand (see [Scopes](scopes.md#a-scope-that-includes-others)), or a
 grant that names only the broader one reports the narrower one refused.

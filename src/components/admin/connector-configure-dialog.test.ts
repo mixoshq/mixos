@@ -265,6 +265,20 @@ test("on a connector where each person connects their own account, Scope refused
   assert.match(tip, /theirs may hold it/);
 });
 
+test("with no grant on record, the Methods tab says no method can read Scope refused yet", () => {
+  const unconnected = (userScoped: boolean) =>
+    dialog(
+      { ...refusedGrant(), access: { granted: [], grantedKnown: false, log: [] }, scopeStatus: [], userScoped },
+      "methods",
+    );
+  assert.match(unconnected(false), /Nobody has connected this yet, .* No method can read Scope refused until someone does\./);
+  assert.match(unconnected(true), /You haven't connected your own account yet, .* until you do\./);
+  // Connected: the marks are the answer, and no note.
+  assert.doesNotMatch(dialog(refusedGrant(), "methods"), /connected this yet|own account yet/);
+  // An API key records no grant to check: nothing to say.
+  assert.doesNotMatch(dialog(connector(), "methods"), /connected this yet/);
+});
+
 test("an API-key or Basic connector's Methods tab says its credential's permissions are the provider's to show", () => {
   assert.match(dialog(connector(), "methods"), /authenticates with an API key/);
   const basic = dialog(connector({ auth: { strategy: "basic", credentialKeys: ["username", "password"] } }), "methods");
