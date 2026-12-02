@@ -276,7 +276,8 @@
             "apiKey",
             "basic",
             "oauth2_client_credentials",
-            "oauth2_authorization_code"
+            "oauth2_authorization_code",
+            "awsSigV4"
           ]
         },
         "in": {
@@ -315,6 +316,14 @@
         "authorizeUrl": {
           "type": "string",
           "format": "uri"
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
         },
         "scopes": {
           "type": "array",

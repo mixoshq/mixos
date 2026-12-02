@@ -171,6 +171,39 @@ none, whatever its size. It only follows a link on the origin the walk started
 on, since the next request carries this connector's credentials; a link to
 anywhere else fails as `unexpected_response`.
 
+## Presigned URLs (awsSigV4)
+
+A connector declaring `auth.strategy: "awsSigV4"` can hand out a presigned URL:
+one request, on its own API, that anyone holding the URL can make until it
+expires, with no credentials.
+
+```ts
+async presignGetObject(key: string, expiresInSeconds = 3600): Promise<string> {
+  return this.presignUrl(`/${this.bucket}/${encodeKey(key)}`, { method: "GET", expiresInSeconds });
+}
+```
+
+- **When to use one:** for a file too large to pass through the platform (a
+  runner's relay caps a response at 10 MB), or one a browser should fetch
+  directly.
+- **Expiry:** 1 second to 7 days.
+- **Declaration:** it's a bearer capability, so declare the method in
+  `telemetry` like any other. Declare it `mutates` if it presigns a write (PUT
+  or DELETE).
+
+## XML responses
+
+APIs that answer in XML, as S3 does, are read with `parseXml()` from
+`@/lib/connectors/xml`: request with `responseType: "text"`, then walk the tree
+with `childElements()`, `firstChild()` and `childText()`.
+
+- **Names:** lookups match the local name, so a namespace prefix doesn't
+  matter.
+- **Text:** returned exactly as written, because an object key may start or end
+  with a space.
+- **Refused:** any document type or entity declaration, so there's no XXE and no
+  entity-expansion bomb.
+
 ## Best practices
 
 - Keep `readonly name` identical to the folder name and the manifest's `registryId`.

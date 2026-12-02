@@ -12,6 +12,8 @@ import { ConnectorRelayRefusedError, relayConnectorFetch, relayedRequest, relayH
 import { crossable } from "./connector-host";
 import { asConnectorError } from "./remote-connector";
 import { ConnectorError } from "@/lib/connectors/errors";
+import { sha256Hex, signRequest, signingKey } from "@/lib/connectors/sigv4";
+import { createHmac } from "node:crypto";
 
 const servers: http.Server[] = [];
 const seen: Array<{ port: number; auth: string | undefined; method: string }> = [];
@@ -135,4 +137,55 @@ test("a ConnectorError from a runner is rebuilt as a real one, named by the plat
   assert.equal(rebuilt.userMessage, "Slow down");
   const unknown = Object.assign(new Error("x"), { name: "ConnectorError", category: "made_up" });
   assert.ok(!(asConnectorError("crm", unknown) instanceof ConnectorError));
+});
+
+test("a SigV4-signed request reaches the upstream exactly as it was signed", async () => {
+  // Where connectors run isolated, a signed request crosses the relay. The
+  // signature covers the method, path, query, headers and body, so a relay
+  // that re-encoded, reordered or dropped anything would break every call.
+  const key = { accessKeyId: "AKIDTEST", secretAccessKey: "relay-secret", region: "auto", service: "s3" };
+  let verdict = "";
+  const port = await listen((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const header = (n: string) => String(req.headers[n] ?? "").trim().replace(/\s+/g, " ");
+      const m = /SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$/.exec(req.headers.authorization ?? "");
+      const url = new URL(req.url!, "http://x");
+      const signedHeaders = m?.[1] ?? "";
+      const amzDate = header("x-amz-date");
+      const canonical = [
+        req.method,
+        url.pathname,
+        url.search.slice(1),
+        signedHeaders.split(";").map((h) => `${h}:${header(h)}\n`).join(""),
+        signedHeaders,
+        header("x-amz-content-sha256"),
+      ].join("\n");
+      const scope = `${amzDate.slice(0, 8)}/auto/s3/aws4_request`;
+      const expected = createHmac("sha256", signingKey(key, amzDate.slice(0, 8)))
+        .update(["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonical)].join("\n"))
+        .digest("hex");
+      const bodyIntact = sha256Hex(Buffer.concat(chunks)) === header("x-amz-content-sha256");
+      verdict = expected === m?.[2] && bodyIntact ? "verified" : `mismatch (body intact: ${bodyIntact})`;
+      res.end(verdict);
+    });
+  });
+
+  const body = new Uint8Array([0, 1, 2, 250, 251, 252]);
+  const signed = signRequest(key, {
+    method: "PUT",
+    url: `http://127.0.0.1:${port}/bucket/photo (1).jpg?x-id=PutObject`,
+    headers: new Headers({ "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" }),
+    payloadHash: sha256Hex(body),
+  });
+  const hosts = relayHosts({} as never, { baseUrl: `http://127.0.0.1:${port}` });
+  const answer = await relayConnectorFetch(
+    "c",
+    hosts,
+    request(signed.url, { method: "PUT", headers: [...signed.headers.entries()], body }),
+  );
+  assert.equal(answer.status, 200);
+  assert.equal(new TextDecoder().decode(answer.body!), "verified");
+  assert.equal(verdict, "verified");
 });
