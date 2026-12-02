@@ -91,3 +91,35 @@ test("the right password still signs in, with one hash", async () => {
   assert.deepEqual(user, { id: ACCOUNT.id, email: ACCOUNT.email, name: "Ada" });
   assert.deepEqual(hashes, [ACCOUNT.password_hash]);
 });
+
+test("with password sign-in switched off, nothing is checked and nobody signs in", async () => {
+  const { hashes, check } = countingCheck(() => true);
+  const failures: string[] = [];
+  const authorize = createCredentialsAuthorize({
+    ...check,
+    passwordOffered: async () => false,
+    onFailure: (reason) => failures.push(reason),
+  });
+  assert.equal(await authorize({ email: ACCOUNT.email, password: PASSWORD }, fresh()), null);
+  assert.deepEqual(hashes, [], "no hash: it answers the same for every email");
+  assert.deepEqual(failures, ["not-allowed"]);
+});
+
+test("the second step runs only after the right password, and can stop the sign-in", async () => {
+  const { check } = countingCheck((p, h) => h === `hash:${p}`);
+  const seen: string[] = [];
+  const failures: string[] = [];
+  const authorize = createCredentialsAuthorize({
+    ...check,
+    async afterPassword(account) {
+      seen.push(account.id);
+      throw new Error("second factor required");
+    },
+    onFailure: (reason) => failures.push(reason),
+  });
+  assert.equal(await authorize({ email: ACCOUNT.email, password: "wrong" }, fresh()), null);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(failures, ["bad-credentials"]);
+  await assert.rejects(authorize({ email: ACCOUNT.email, password: PASSWORD }, fresh()), /second factor/);
+  assert.deepEqual(seen, [ACCOUNT.id]);
+});

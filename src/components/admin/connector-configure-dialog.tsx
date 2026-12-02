@@ -665,6 +665,9 @@ export default function ConnectorConfigureDialog({
 
   const { oauth, setup, state, verification } = connector;
   const isOAuth = oauth !== null;
+  // A sign-in connector registers a redirect URI too: Auth.js's callback.
+  const hasRedirect = isOAuth || connector.signIn !== undefined;
+  const redirectUri = isOAuth ? oauth.redirectUri : (connector.signInRedirectUri ?? null);
   /**
    * Every scope the provider documents, straight from the manifest. This is the
    * committed catalogue, so it is the same on every install and cannot be empty
@@ -760,9 +763,9 @@ export default function ConnectorConfigureDialog({
   }, null);
 
   async function copyRedirectUri() {
-    if (!oauth?.redirectUri) return;
+    if (!redirectUri) return;
     try {
-      await navigator.clipboard.writeText(oauth.redirectUri);
+      await navigator.clipboard.writeText(redirectUri);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -843,13 +846,13 @@ export default function ConnectorConfigureDialog({
                     from this deployment's origin — and it is worth nothing
                     anywhere except beside the field it gets pasted into.
                   */}
-                  {step.showRedirectUri && isOAuth && (
+                  {step.showRedirectUri && hasRedirect && (
                     <span className="mt-2 block">
-                      {oauth.redirectUri ? (
+                      {redirectUri ? (
                         <span className="flex gap-2">
                           <input
                             readOnly
-                            value={oauth.redirectUri}
+                            value={redirectUri}
                             aria-label="Redirect URI"
                             onFocus={(e) => e.currentTarget.select()}
                             className="min-w-0 flex-1 rounded-md border border-input bg-muted px-3 py-2 font-mono text-xs text-foreground shadow-sm"

@@ -89,6 +89,9 @@ const CONNECTOR_RESERVED_METHODS = new Set([
   "initialize",
   "testConnection",
   "handleWebhook",
+  // A sign-in connector's profile read (docs/connectors/sign-in.md), called
+  // with the sign-in's own access token, never an app's.
+  "signInIdentity",
 ]);
 
 /**

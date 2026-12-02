@@ -117,14 +117,51 @@ have been applied.
 
 ## Available Core Hooks
 
-The core hooks are the brand hooks, and all three are filters. Every action is
-an app's own.
+The core filters an app can register on are the brand hooks. The platform also
+fires its own events, which an app can listen to but never fire.
 
 | Name | Description | Args |
 | --- | --- | --- |
 | `brand-name` | The product name in the menu bar, on the sign-in page, in the tab title and as the installed PWA's name. **Bounded**, see [Brand hooks](#brand-hooks). | `name: string` |
 | `menu-bar-logo` | The mark beside the name in the menu bar. **Bounded.** | `logo: { src, width, height } \| null` |
 | `login-logo` | The mark above the name on the sign-in page. **Bounded.** | `logo: { src, width, height } \| null` |
+
+## The platform's events
+
+The platform fires these when something happens to someone's sign-in, from the
+place where it happens, so no path skips them. Listen in your `hooks.ts`:
+
+```ts
+export default function register(hooks: HookRegistrar) {
+  hooks.addAction("user-login", ({ userId, method, isNewUser }) => {
+    // method: "password", or the sign-in connector's name
+  });
+}
+```
+
+| Name | Payload |
+| --- | --- |
+| `user-login` | `{ userId, method, isNewUser }` |
+| `user-login-failed` | `{ method, reason }`. `reason` is `bad-credentials` for an unknown email and a wrong password alike, so a listener never learns whether an account exists. |
+| `user-logout` | `{ userId }` |
+| `user-created` | `{ userId, via }`. `via` is `admin`, or the connector a first sign-in came through. |
+| `user-identity-linked` / `user-identity-unlinked` | `{ userId, provider }`, plus `by` on unlink |
+| `user-two-factor-enabled` / `user-two-factor-disabled` | `{ userId, method }`, plus `by` on disable |
+
+- **Only your `hooks.ts` counts.** A listener added through `context.hooks`
+  would be added again on every request that ran the line, so it is ignored.
+- **They run after the response.** Sign-in never waits on a listener. Each
+  listener runs on its own: one that throws is logged, one that runs longer
+  than five seconds is left behind, and the others run either way.
+- **You can't fire one.** `doAction("user-login", …)` throws, and the build
+  skips an app whose source does it. Only the platform says a sign-in happened.
+- **No secrets.** No payload carries a password, token, code, provider profile
+  or typed email.
+
+The ways to sign in (`sign-in-providers`) and the second factors
+(`two-factor-providers`) are hooks too, but only the platform registers on
+them. A new way to sign in is a connector that declares `signIn`
+([Sign-in connectors](../connectors/sign-in.md)), never an app's listener.
 
 ## Brand hooks
 

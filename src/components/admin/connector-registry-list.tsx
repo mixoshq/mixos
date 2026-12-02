@@ -96,6 +96,11 @@ export type ConnectorWithStatus = ConnectorManifest & {
    */
   changesAllowed: boolean;
   oauth: ConnectorOAuthStatus | null;
+  /**
+   * For a connector that declares `signIn`: Auth.js's callback for it, to
+   * register with the provider. Null when no origin is configured.
+   */
+  signInRedirectUri?: string | null;
 };
 
 interface Props {

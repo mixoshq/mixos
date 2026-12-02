@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import type { HookRegistrar } from "./types";
-import { CORE_HOOKS, hookOwner, qualifyHookName } from "./scope";
+import { CORE_ACTIONS, CORE_HOOKS, PLATFORM_HOOKS, hookOwner, qualifyHookName } from "./scope";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyCallback = (...args: any[]) => any;
@@ -157,6 +157,45 @@ export class HookSystem {
     }
   }
 
+  /**
+   * Tell the listeners of one of the platform's events (`CORE_ACTIONS`) that it
+   * happened. Unlike `doAction`, a listener can't break it: each runs on its
+   * own, a throw is logged and the next one runs anyway, and one that hasn't
+   * finished in `timeoutMs` is left behind. Call it after the response
+   * (src/lib/hooks/core-events.ts), so a slow listener doesn't hold one up.
+   *
+   * An app's listener counts only when its `hooks.ts` registered it: one
+   * registered through `context.hooks` would be registered again on every
+   * request that ran the line, and is nothing an admin saw at activation.
+   */
+  async notify(hookName: string, payload: unknown, timeoutMs = 5_000): Promise<void> {
+    if (!CORE_ACTIONS.has(hookName)) {
+      throw new HookConsentError(`"${hookName}" is not one of the platform's events.`);
+    }
+    const listeners = (await this.runnable(this.actions.get(hookName))).filter(
+      (r) => !r.appSlug || r.entrypoint,
+    );
+    await Promise.all(
+      listeners.map(async (reg) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            Promise.resolve().then(() => reg.callback(payload)),
+            new Promise((resolve) => {
+              timer = setTimeout(resolve, timeoutMs);
+              timer.unref?.();
+            }),
+          ]);
+        } catch (err) {
+          const who = reg.appSlug ? `apps/${reg.appSlug}` : "the platform";
+          console.warn(`[hooks] a "${hookName}" listener in ${who} threw:`, err);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }),
+    );
+  }
+
   private async runFilters<T>(hookName: string, value: T, args: unknown[]): Promise<T> {
     let current: unknown = value;
     for (const reg of await this.runnable(this.filters.get(hookName))) {
@@ -198,9 +237,10 @@ export class HookSystem {
    * its `hooks.ts`. Everything it registers is attributed to `appSlug`, and a
    * bare name means the app's own hook (`ready` is `<slug>:ready`).
    *
-   * - It fires the app's own hooks and core hooks. Another app's hook, named in
-   *   full, is refused.
-   * - It listens to the app's own hooks and core hooks, and to another app's
+   * - It fires the app's own hooks and the brand filters. Another app's hook,
+   *   named in full, is refused, and so is a core event or a provider hook.
+   * - It listens to the app's own hooks and core hooks (never a provider
+   *   hook, which is the platform's alone), and to another app's
    *   hook only when `listens` holds it: `consentedListens()` from `./scope`,
    *   both halves of the consent. Anything else is refused when it is made.
    *
@@ -226,6 +266,12 @@ export class HookSystem {
   ): HookRegistrar {
     const toListen = (hookName: string): string => {
       const name = qualifyHookName(hookName, appSlug);
+      if (PLATFORM_HOOKS.has(name)) {
+        throw new HookConsentError(
+          `"${appSlug}" may not register on "${name}": only the platform adds ways to sign in and second factors. ` +
+            `A sign-in provider is a connector that declares \`signIn\` in connector.json (docs/connectors/sign-in.md).`,
+        );
+      }
       const owner = hookOwner(name);
       if (owner === null || owner === appSlug || listens.has(name)) return name;
       const hook = name.slice(owner.length + 1);
@@ -237,6 +283,12 @@ export class HookSystem {
     };
     const toFire = (hookName: string): string => {
       const name = qualifyHookName(hookName, appSlug);
+      if (CORE_ACTIONS.has(name) || PLATFORM_HOOKS.has(name)) {
+        throw new HookConsentError(
+          `"${appSlug}" may not fire "${name}": it is the platform's, and only the platform says it happened. ` +
+            `An app listens to it.`,
+        );
+      }
       const owner = hookOwner(name);
       if (owner === null || owner === appSlug) return name;
       throw new HookConsentError(

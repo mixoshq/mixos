@@ -83,6 +83,57 @@ export interface ConnectorManifest {
   http?: ConnectorHttpPolicy;
   /** Inbound webhook verification. Implemented in a later phase. */
   webhook?: ConnectorWebhookPolicy;
+  /**
+   * The connector signs people in to MixOS ("Continue with GitHub"). Offered
+   * once an admin turns it on at Admin > Configuration. See
+   * docs/connectors/sign-in.md and src/lib/auth/providers.ts.
+   */
+  signIn?: ConnectorSignInPolicy;
+}
+
+/**
+ * How a sign-in connector signs people in. Auth.js runs the round trip with
+ * the connector's `clientId` and `clientSecret` credentials.
+ */
+export interface ConnectorSignInPolicy {
+  /** The provider's name on the button: "Continue with <label>". */
+  label: string;
+  /**
+   * `oidc`: the person is the verified ID token's `sub`, with its `email`,
+   * `email_verified` and `name`. `oauth2`: the connector's `signInIdentity()`
+   * says who they are.
+   */
+  protocol: "oidc" | "oauth2";
+  /** oidc: the issuer, whose discovery document names every endpoint. */
+  issuer?: string;
+  /** oauth2: the authorization endpoint. */
+  authorizeUrl?: string;
+  /** oauth2: the token endpoint. */
+  tokenUrl?: string;
+  /** What sign-in asks the person to share. */
+  scopes: string[];
+}
+
+/** Who a sign-in connector says the person is. */
+export interface SignInIdentity {
+  /**
+   * The provider's stable id for the account, never an email or a username
+   * someone can change: GitHub's numeric user id, an OIDC `sub`.
+   */
+  subject: string;
+  email: string | null;
+  /** True only when the provider says it checked this email belongs to them. */
+  emailVerified: boolean;
+  name: string | null;
+}
+
+/**
+ * A connector that declares `signIn` with `protocol: "oauth2"`. The platform
+ * initializes it with the connector's credentials plus the sign-in's access
+ * token under `accessToken`, calls this once, and drops the instance.
+ */
+export interface SignInCapableConnector extends BaseConnector {
+  signInIdentity(): Promise<SignInIdentity>;
 }
 
 // ── Declarative policy ──────────────────────────────────────────────────────

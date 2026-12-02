@@ -85,10 +85,14 @@ export function registryConfigState(
     auth?: ConnectorAuthPolicy;
     credentialFields?: readonly { key: string }[];
     userScoped?: boolean;
+    signIn?: unknown;
   },
   credentials: Record<string, string> | null | undefined,
 ): ConnectorConfigState {
   const { auth } = manifest;
+  // A sign-in connector is ready once Auth.js has the client id and secret it
+  // needs. Each person's sign-in is their own grant, and it isn't kept.
+  if (manifest.signIn) return signInConfigState(credentials);
   if (manifest.userScoped && auth?.strategy === "oauth2_authorization_code") {
     const creds = credentials ?? {};
     const [idKey, secretKey] = auth.credentialKeys ?? ["clientId", "clientSecret"];
@@ -97,4 +101,17 @@ export function registryConfigState(
       : "unconfigured";
   }
   return connectorConfigState(auth, credentials, manifest.credentialFields);
+}
+
+/**
+ * Whether a sign-in connector has what Auth.js needs: its `clientId` and
+ * `clientSecret` (scripts/manifest-schemas.ts requires both fields).
+ */
+export function signInConfigState(
+  credentials: Record<string, string> | null | undefined,
+): ConnectorConfigState {
+  const creds = credentials ?? {};
+  return (creds.clientId ?? "").length > 0 && (creds.clientSecret ?? "").length > 0
+    ? "ready"
+    : "unconfigured";
 }
