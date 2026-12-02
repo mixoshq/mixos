@@ -878,11 +878,22 @@ async function preflight(opts: {
       );
       continue;
     }
+    // Not a container, so not another Supabase stack: those are all containers,
+    // and were let through above. Some desktop apps take a port in this range
+    // at login and take it back when relaunched, so quitting is not always
+    // enough — moving this checkout's block is the fix that sticks, and it
+    // keeps the instance, so the database comes along.
+    const free = chooseOwnInstance(ROOT)?.portBase;
+    const move = free
+      ? `add MIXOS_SUPABASE_PORT_BASE=${free} to .env.instance to move this checkout's Supabase to ` +
+        `${free}-${free + 9} (same instance, same database)`
+      : "move this checkout's Supabase with MIXOS_SUPABASE_PORT_BASE in .env.instance (see .env.instance.example)";
     pf.fail(
       `port ${port} is already in use`,
       `${holder ?? "an unknown process"} is listening — this port is needed for ${purpose}.`,
-      "Another Supabase stack is probably running. Stop it with `npx supabase stop --project-id <its id>` " +
-        "(`npx supabase projects list` will not help — check `docker ps` for supabase_db_* containers).",
+      holder
+        ? `That is a program on this machine, not a Supabase stack. Quit it and re-run — or, if it takes the port again, ${move}.`
+        : `\`lsof -nP -iTCP:${port} -sTCP:LISTEN\` shows what holds it. Quit that and re-run — or ${move}.`,
     );
   }
 
@@ -1130,8 +1141,8 @@ async function startSupabase(): Promise<void> {
       throw new SetupError(
         `\`supabase start\` exited ${code}.`,
         "Scroll up for the CLI's own error. Common causes: Docker ran out of disk " +
-          "(`docker system prune`), or a port in 54321-54323 is taken by another " +
-          "Supabase project. `npm run docker:reset` gives you a clean slate.",
+          `(\`docker system prune\`), or a port in ${PORTS.supabaseApi}-${PORTS.supabaseStudio} is taken by ` +
+          "another Supabase project. `npm run docker:reset` gives you a clean slate.",
       );
     }
   } finally {
