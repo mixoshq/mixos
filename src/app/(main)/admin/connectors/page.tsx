@@ -24,7 +24,7 @@ import { getUserTokens } from "@/lib/connectors/user-config";
 import { getConnectorLog, grantedScopes } from "@/lib/connectors/access";
 import { getScopeStatus } from "@/lib/connectors/scope-status";
 import { getConnectorDependents } from "@/lib/connectors/dependents";
-import { getObservedConnectorCalls } from "@/lib/connectors/observed";
+import { getLastMethodCalls, getObservedConnectorCalls } from "@/lib/connectors/observed";
 import { connectorReach, type AppNarrowing, type OwnCredentialStatus } from "@/lib/connectors/reach";
 import { listConnectorNarrowings, setAppNarrowing } from "@/lib/connectors/app-access";
 import { listAppCredentials } from "@/lib/connectors/app-config";
@@ -48,7 +48,7 @@ import ProposedPullRequests from "@/components/admin/github/proposed-pull-reques
 import { proposalTarget } from "@/lib/github/propose";
 import RegistryNotices from "@/components/admin/registry-notices";
 import { connectorIsolation } from "@/lib/runners/remote-connector";
-import { connectorTelemetryProblem } from "@/lib/apps/telemetry-retention";
+import { connectorTelemetryProblem, connectorTelemetryRetention } from "@/lib/apps/telemetry-retention";
 import { recordAdminAction, redactedKeys } from "@/lib/apps/admin-audit";
 
 /**
@@ -153,6 +153,11 @@ export default async function ConnectorsAdminPage({
   // the calls until it arrives. It resolves null, never rejects, when the
   // table can't be read.
   const observed = getObservedConnectorCalls(connectorRegistry.map((c) => c.name));
+  // Each declared method's latest call, for the Methods tab's Last used
+  // badges. Streamed the same way, and null the same way.
+  const lastCalls = getLastMethodCalls(
+    connectorRegistry.map((c) => ({ name: c.name, methods: c.telemetry.map((m) => m.method) })),
+  );
   // Connectors this database keeps credentials or connections for that this
   // build doesn't carry, each with Delete data.
   const notInBuild = await getConnectorsNotInBuild(
@@ -532,6 +537,8 @@ export default async function ConnectorsAdminPage({
         switchAction={switchConnector}
         resetAction={resetConnectorSetup}
         observed={observed}
+        lastCalls={lastCalls}
+        callRetentionDays={connectorTelemetryRetention().days}
         appCredentialActions={{
           configure: configureAppConnector,
           test: testAppConnector,

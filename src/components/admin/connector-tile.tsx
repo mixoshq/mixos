@@ -94,7 +94,7 @@ export default function ConnectorTile({
         "flex h-full flex-col p-5 transition-colors",
         // No tint while disabled: nothing may call it until it is enabled, so
         // what its setup still needs is not the thing to act on first. The
-        // Disabled pill below says why.
+        // footer's Enable, in the primary style, is what says it is off.
         !disabled && TILE_TONE[state],
       )}
     >
@@ -151,17 +151,13 @@ export default function ConnectorTile({
         </span>
       </div>
 
-      {/* The app tile's Inactive pill, for the same kind of fact: an admin
-          switched this off, and the corner pill still says how it is set up.
-          The release step switches it off too when a different connector has
-          taken the name, and the second pill says so: Enable then asks for
-          the name. */}
-      {(disabled || connector.replacement) && (
+      {/* No Disabled pill: Enable in the footer already says it is off, and
+          the corner pill still says how it is set up. The release step
+          switches it off too when a different connector has taken the name,
+          and this pill says so: Enable then asks for the name. */}
+      {connector.replacement && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {disabled && <StatusPill tone="warning">Disabled</StatusPill>}
-          {connector.replacement && (
-            <StatusPill tone="warning">Replaces a different extension</StatusPill>
-          )}
+          <StatusPill tone="warning">Replaces a different extension</StatusPill>
         </div>
       )}
 

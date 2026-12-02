@@ -4,19 +4,21 @@
 
 /**
  * The connector dialog, rendered on the server: its tabs, Configure first and
- * no Details; the Read-Only badge beside the name; the Configure wizard with
- * no step for read-only, and the summary a finished setup gives way to, with
- * its one way back in. And the tile that opens it, which offers Configure only
- * while the connector is enabled.
+ * no Details or Scopes; the Read-Only badge beside the name; the Configure
+ * wizard with no step for read-only, and the summary a finished setup gives
+ * way to, with its one way back in and no "Set up and working" on opening; the Methods tab's Last used line and its
+ * "Scope refused"; Usage Logs' failures and refusals in words. And the tile
+ * that opens it, which offers Configure only while the connector is enabled.
  */
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ConnectorConfigureDialog from "./connector-configure-dialog";
+import ConnectorConfigureDialog, { methodNote } from "./connector-configure-dialog";
 import ConnectorTile from "./connector-tile";
 import type { ConnectorWithStatus } from "./connector-registry-list";
+import type { LastMethodCalls } from "@/lib/connectors/reach";
 import { connectorReach } from "@/lib/connectors/reach";
 
 /** The text a reader sees, tags and entities aside. */
@@ -67,8 +69,10 @@ function connector(over: Partial<ConnectorWithStatus> = {}): ConnectorWithStatus
   } as ConnectorWithStatus;
 }
 
+type Tab = "configure" | "apps" | "methods" | "logs";
+
 /** The dialog's markup, opened on `initialTab`, or on its default when omitted. */
-const dialogHtml = (c: ConnectorWithStatus, initialTab?: "configure" | "apps") =>
+const dialogHtml = (c: ConnectorWithStatus, initialTab?: Tab) =>
   renderToStaticMarkup(
     createElement(ConnectorConfigureDialog, {
       connector: c,
@@ -80,7 +84,7 @@ const dialogHtml = (c: ConnectorWithStatus, initialTab?: "configure" | "apps") =
     }),
   );
 
-const dialog = (c: ConnectorWithStatus, initialTab?: "configure" | "apps") => text(dialogHtml(c, initialTab));
+const dialog = (c: ConnectorWithStatus, initialTab?: Tab) => text(dialogHtml(c, initialTab));
 
 /** The folder tabs' labels, in order, and which one is open (ui/folder-tabs.tsx). */
 function tabsOf(html: string) {
@@ -136,7 +140,9 @@ test("a connector declaring no method has no methods step", () => {
 
 test("set up, the wizard gives way to what it produced, with Re-setup at the bottom", () => {
   const words = dialog(connector({ verification: VERIFIED }));
-  assert.match(words, /Set up and working/);
+  // Set up before the dialog opened: no banner, which answers only a Verify
+  // just passed here. The rows say it works.
+  assert.doesNotMatch(words, /Set up and working/);
   assert.match(words, /Credentials API Key saved/);
   assert.match(words, /Connection Works — Found 3 deals\./);
   assert.match(words, /Changes data Yes, through 1 method, for apps that ask to\./);
@@ -151,9 +157,9 @@ test("the summary of a read-only connector says it changes nothing", () => {
   assert.match(words, /Changes data No\. Every method only reads\./);
 });
 
-test("the tabs start at Configure, which opens by default, and there is no Details", () => {
+test("the tabs start at Configure, which opens by default, and there is no Details or Scopes", () => {
   const { labels, selected } = tabsOf(dialogHtml(connector()));
-  assert.deepEqual(labels, ["Configure", "Apps", "Methods", "Scopes", "Usage Logs"]);
+  assert.deepEqual(labels, ["Configure", "Apps", "Methods", "Usage Logs"]);
   assert.deepEqual(selected, ["Configure"]);
   assert.match(dialog(connector()), /Verify the connection/);
 });
@@ -163,6 +169,115 @@ test("the Apps tab lists each app that declares the connector", () => {
   assert.deepEqual(tabsOf(dialogHtml(connector(), "apps")).selected, ["Apps"]);
   assert.match(words, /Reach/);
   assert.match(words, /Pipeline/);
+});
+
+// ── Methods and Usage Logs ─────────────────────────────────────────────────
+
+/** An OAuth connector whose grant was refused the one scope its read needs. */
+const refusedGrant = () =>
+  connector({
+    telemetry: [{ ...READ, scopes: ["https://api.acme.test/auth/deals.readonly"] }, WRITE],
+    auth: {
+      strategy: "oauth2_authorization_code",
+      credentialKeys: ["clientId", "clientSecret"],
+      scopesUrl: "https://acme.test/docs/scopes",
+      scopes: [
+        {
+          scope: "https://api.acme.test/auth/deals.readonly",
+          requested: true,
+          access: "read",
+          description: "See your deals",
+        },
+      ],
+    },
+    oauth: { connected: true, expiresAt: null, redirectUri: "https://mixos.test/cb", scopes: [] },
+    access: { granted: ["https://api.acme.test/auth/other"], grantedKnown: true, log: [] },
+    scopeStatus: [{ scope: "https://api.acme.test/auth/deals.readonly", status: "refused", recordedAt: 1 }],
+  } as Partial<ConnectorWithStatus>);
+
+test("each method says when it was last used, and a refused scope still shows, without the scope list", () => {
+  const words = dialog(refusedGrant(), "methods");
+  assert.match(words, /listDeals GET \/deals Scope refused Listed deals Last used/);
+  // Nothing to read the history from, rendered alone: unknown, never "not used".
+  assert.match(words, /Last used Call history unavailable/);
+  assert.doesNotMatch(words, /Needs|Not used yet|No calls in/);
+  assert.doesNotMatch(words, /deals\.readonly/, "the scopes themselves aren't listed");
+  assert.match(words, /Permissions: Acme CRM API scopes documentation/);
+});
+
+/**
+ * A promise React reads as already settled (`use` takes `status` and `value`
+ * off a thenable), so the streamed badges render in one server pass.
+ */
+function settled<T>(value: T): Promise<T> {
+  return Object.assign(Promise.resolve(value), { status: "fulfilled", value });
+}
+
+test("the badges: grey with the retention for none, the app for a success, why for a failure or a block", () => {
+  const withCalls = (calls: LastMethodCalls | null, callRetentionDays: number | null = 90) =>
+    text(
+      renderToStaticMarkup(
+        createElement(ConnectorConfigureDialog, {
+          connector: connector({ telemetry: [READ, WRITE, { ...READ, method: "getDeal" }] }),
+          open: true,
+          onClose: () => {},
+          initialTab: "methods",
+          configureAction: async () => true,
+          testAction: async () => ({ ok: true as const, detail: null }),
+          lastCalls: settled(calls),
+          callRetentionDays,
+        }),
+      ),
+    );
+  const words = withCalls({
+    crm: {
+      listDeals: { appSlug: "pipeline", appName: "Pipeline", outcome: "ok", category: null, at: 1 },
+      createDeal: { appSlug: "pipeline", appName: "Pipeline", outcome: "refused", category: "write-not-asked", at: 2 },
+    },
+  });
+  // The time is the reader's clock's, so the server renders a dash for it.
+  assert.match(words, /listDeals .* Last used — · Pipeline/);
+  assert.match(words, /createDeal .* Last used Blocked by MixOS: the app didn't ask to change data/);
+  assert.match(words, /getDeal .* Last used No calls in 90 days/);
+  assert.match(withCalls({ crm: {} }, null), /Last used Not used yet/);
+  assert.match(withCalls(null), /Last used Call history unavailable/);
+});
+
+test("a refused scope's pill names it in the provider's own words, where the catalogue has them", () => {
+  const c = refusedGrant();
+  const scopeOf = new Map((c.auth?.scopes ?? []).map((s) => [s.scope, s]));
+  const note = methodNote(c.telemetry[0], () => "refused", scopeOf);
+  assert.equal(note?.label, "Scope refused");
+  assert.equal(
+    note?.tip,
+    'The provider didn\'t grant deals.readonly ("See your deals"), so it fails. Connect again and approve every permission.',
+  );
+  // One the catalogue doesn't describe is named by its id alone.
+  assert.match(methodNote(c.telemetry[0], () => "refused", new Map())?.tip ?? "", /didn't grant deals\.readonly, so/);
+  assert.equal(methodNote(c.telemetry[0], () => "held", scopeOf), null);
+});
+
+test("an API-key connector's Methods tab says its key's permissions are the provider's to show", () => {
+  assert.match(dialog(connector(), "methods"), /authenticates with an API key/);
+});
+
+test("Usage Logs words a failure, and a call MixOS blocked, the way the badges do", () => {
+  const words = dialog(
+    connector({
+      access: {
+        granted: [],
+        grantedKnown: false,
+        log: [
+          { method: "createDeal", appSlug: "pipeline", userName: null, outcome: "refused", errorCategory: "narrowed", at: 2 },
+          { method: "listDeals", appSlug: "pipeline", userName: "Ana", outcome: "error", errorCategory: "rate_limited", at: 1 },
+        ],
+      },
+    }),
+    "logs",
+  );
+  assert.match(words, /createDeal Blocked by MixOS: this app's limits leave it out/);
+  assert.match(words, /listDeals Rate limited/);
+  assert.doesNotMatch(words, /rate_limited|narrowed/);
 });
 
 // ── the tile ────────────────────────────────────────────────────────────────
@@ -195,6 +310,7 @@ test("an enabled tile offers Disable and Configure, and neither Reset nor Delete
 test("a disabled, configured tile offers Delete, Reset and Enable, and no Configure", () => {
   const words = tile(connector({ verification: SAVED, disabledAt: OFF }));
   assert.match(words, /Delete Reset Enable/);
+  assert.doesNotMatch(words, /Disabled/, "Enable says it is off; no pill repeats it");
   assert.doesNotMatch(words, /\bConfigure\b/, "the status pill still says Configured");
 });
 

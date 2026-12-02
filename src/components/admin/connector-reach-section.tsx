@@ -211,7 +211,7 @@ export function ReachList({
 
       <p className="text-xs text-muted-foreground">
         What MixOS lets each app call. MCP tools and search only ever read. What the provider allows
-        is the credential&apos;s scopes, on the Methods and Scopes tabs.
+        is the credential&apos;s scopes: a method the provider refused one for says so on the Methods tab.
       </p>
     </div>
   );

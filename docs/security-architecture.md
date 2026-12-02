@@ -628,7 +628,8 @@ with `CONNECTOR_ENCRYPTION_KEY` like the shared row, and hold a whole set,
 the client id and secret included
 ([`src/lib/connectors/app-config.ts`](../src/lib/connectors/app-config.ts)).
 So a compromised app's reach at the provider is what *its* credential allows,
-not what the shared one does.
+not what the shared one does: a narrower API key, or a grant on an account of
+its own.
 
 - **They win, and never fall back.** `loadTenantConnectors()` reads the app's
   rows once per context. A row for the connector is used instead of the shared
@@ -638,11 +639,15 @@ not what the shared one does.
   unconfigured, bound to a renewal that refuses: never the broader shared
   credential on the guess that there is no row. The activation gate reads them
   the same way (`connector-gates.ts`).
-- **What stays per connector:** webhooks, the admin switch and Allow changes.
-  User-scoped connectors have none: each person's grant is already their own.
-- **OAuth for an app** asks for the write scopes only when changes are allowed
-  *and* the app's entry asks for `"access": "write"`, so a reading app's own
-  grant never holds them (§27).
+- **What stays per connector:** webhooks and the admin switch. User-scoped
+  connectors have none: each person's grant is already their own.
+- **OAuth for an app** asks for the scopes the shared grant asks for, the
+  write ones included, whatever the app's entry says (§27). So a reading app's
+  own grant holds write scopes, as the shared grant it would otherwise use
+  does, and what keeps it to reads is the facade it is handed (§16.1): its entry
+  not asking for `"access": "write"`, or an admin's limits on it. The provider
+  doesn't back that up for an app's own grant, as it never did for the shared
+  one.
 - **Lifecycle, each one closed:** Delete data deletes a connector's rows and an
   app's; a rename moves them with the app or the connector; a different
   extension arriving under the app's slug has them deleted by the release step,
@@ -2562,8 +2567,8 @@ under `/api/webhooks` instead.
   admin-only, starts with `?app=<slug>`, and carries the slug in the sealed
   flow cookie, never in `state` or anything the provider sees; the callback
   checks again that the app declares the connector, and writes that app's row
-  alone. It uses the app's own client id, and asks for the write scopes only
-  if the app may change data.
+  alone. It uses the app's own client id, and asks for the scopes the shared
+  grant asks for, write ones included (§3.4).
 - At the token exchange the granted scopes are snapshotted into
   `connector_scope_status` (with `app_slug` for an app's own grant), which is how the registry can later report "a scope
   was added to the manifest and this install is still running on the older,

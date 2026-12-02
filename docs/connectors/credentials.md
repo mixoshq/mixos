@@ -84,10 +84,12 @@ ones.
 - They never fall back to the shared ones. If they can't be read, the app has
   the connector unconfigured until an admin enters them again or chooses
   **Use the shared credentials**.
-- An app's own OAuth grant asks for the write scopes only if the app's entry
-  asks for `"access": "write"` and the connector may change data.
-- Webhooks, Disable and Allow changes stay per connector. A user-scoped
-  connector has none: each person's grant is already their own.
+- An app's own OAuth grant asks for the scopes the shared grant asks for, the
+  write ones included. What keeps an app that only reads from writing is
+  MixOS, as with the shared grant: its entry not asking for
+  `"access": "write"`, or an admin's limits on it.
+- Webhooks and Disable stay per connector. A user-scoped connector has none:
+  each person's grant is already their own.
 - **Verify its connection** tests them, not the shared ones.
 
 Nothing changes for the connector's author: the same `initialize()` receives
