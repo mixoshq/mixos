@@ -126,6 +126,8 @@ export type AppWriteReach =
 export interface AppReach {
   slug: string;
   name: string;
+  /** Its Lucide icon name, from its manifest. */
+  icon: string;
   /**
    * Whether an admin has the app switched on. Null when that couldn't be read,
    * and counted as running: the section never shows less reach than there is.
@@ -161,6 +163,7 @@ export interface ConnectorReach {
 export interface ReachApp {
   slug: string;
   name: string;
+  icon: string;
   connectorRequirements: readonly Pick<ConnectorRequirement, "name" | "optional" | "access">[];
 }
 
@@ -203,6 +206,7 @@ export function connectorReach(opts: {
     apps.push({
       slug: app.slug,
       name: app.name,
+      icon: app.icon,
       active: isActive,
       optional: need.optional,
       reads: reads.filter(allowed),

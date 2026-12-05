@@ -22,6 +22,7 @@ import {
 import { registryConfigState, savedFieldKeys } from "@/lib/connectors/status";
 import { getUserTokens } from "@/lib/connectors/user-config";
 import { getConnectorLog, grantedScopes } from "@/lib/connectors/access";
+import { readConnectorLog, readConnectorLogFacets } from "@/lib/connectors/log-actions";
 import { getScopeStatus } from "@/lib/connectors/scope-status";
 import { getConnectorDependents } from "@/lib/connectors/dependents";
 import { getLastMethodCalls, getObservedConnectorCalls } from "@/lib/connectors/observed";
@@ -552,6 +553,7 @@ export default async function ConnectorsAdminPage({
         }}
         initialApp={openApp}
         setAppLimits={setAppLimits}
+        logActions={{ read: readConnectorLog, facets: readConnectorLogFacets }}
       />
       <ConnectorsNotInBuild connectors={notInBuild} />
     </div>

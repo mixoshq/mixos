@@ -24,8 +24,8 @@ import FolderTabs from "@/components/ui/folder-tabs";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { Provenance, RemoveAction } from "./provenance";
 import { useClientValue } from "@/lib/use-client-value";
+import { formatRelative } from "@/lib/format-relative";
 import type {
-  ConnectorAuthStrategy,
   ConnectorDocLink,
   ConnectorScope,
   ConnectorSetupStep,
@@ -41,14 +41,13 @@ import {
 } from "@/lib/connectors/write-policy";
 import type { LastMethodCalls, ObservedCalls } from "@/lib/connectors/reach";
 import {
-  describeFailure,
   describeLastCall,
-  describeRefusal,
   type LastCallBadge,
   type LastCallsState,
 } from "@/lib/connectors/last-call";
 import type { ConnectorWithStatus } from "./connector-registry-list";
 import ConnectorReachSection from "./connector-reach-section";
+import ConnectorUsageLogs, { type ConnectorLogActions } from "./connector-usage-logs";
 import type { AppCredentialActions } from "./app-credentials-panel";
 import type { SetAppLimits } from "./app-limits-panel";
 
@@ -81,22 +80,13 @@ interface Props {
   initialApp?: string | null;
   /** Narrow one app's reach on this connector, from its Reach row. */
   setAppLimits?: SetAppLimits;
+  /** Read the Usage Logs a filter matches, and what the filters offer. */
+  logActions?: ConnectorLogActions;
 }
 
-/** "in 52 minutes" / "3 days ago" — enough for an admin to judge freshness. */
-function formatRelative(epochMs: number): string {
-  const deltaMin = Math.round((epochMs - Date.now()) / 60000);
-  const abs = Math.abs(deltaMin);
-  const unit =
-    abs < 1
-      ? "just now"
-      : abs < 60
-        ? `${abs} min`
-        : abs < 1440
-          ? `${Math.round(abs / 60)} hr`
-          : `${Math.round(abs / 1440)} days`;
-  if (unit === "just now") return unit;
-  return deltaMin >= 0 ? `in ${unit}` : `${unit} ago`;
+/** "1 App", "23 Methods": a tab's label with how many it lists. */
+export function counted(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 const STATUS_LABEL: Record<ConnectorConfigState, string> = {
@@ -219,21 +209,6 @@ function StepText({ step }: { step: ConnectorSetupStep }) {
       )}
     </>
   );
-}
-
-/**
- * A log timestamp, rendered only on the client.
- *
- * Both the relative phrasing and the local-time formatting depend on the
- * reader's clock and zone, so neither can be produced during the server pass —
- * and this dialog IS server-rendered when the OAuth return reopens it.
- * `useClientValue` is the sanctioned way to defer that without a hydration
- * mismatch; the dash is what the server renders.
- */
-function LogTime({ at }: { at: number }) {
-  const text = useClientValue(() => formatRelative(at), null);
-  const exact = useClientValue(() => new Date(at).toLocaleString(), null);
-  return <span title={exact ?? undefined}>{text ?? "—"}</span>;
 }
 
 /**
@@ -430,7 +405,7 @@ function MethodsPanel({
   };
   const scopesUrl = connector.auth?.scopesUrl;
   /*
-    What a credential saved on Configure may do, where only the provider's
+    What a credential saved on Configuration may do, where only the provider's
     console says: an API key, or an account's Basic credentials. An OAuth
     connector's scopes come from the manifest instead, as "Scope refused" on
     a method reports, so it has no such note.
@@ -537,31 +512,6 @@ function MethodsPanel({
   );
 }
 
-/** A Usage Logs row's result: a tick, or why it failed or was blocked, in words. */
-function LogResult({
-  outcome,
-  category,
-  strategy,
-}: {
-  outcome: "ok" | "error" | "refused" | null;
-  category: string | null;
-  /** How the connector signs in, for a failure's advice. */
-  strategy?: ConnectorAuthStrategy;
-}) {
-  if (outcome === "ok") {
-    return <Check role="img" aria-label="Succeeded" className="h-4 w-4 text-success" />;
-  }
-  if (outcome === "error" || outcome === "refused") {
-    const { label, tip } = outcome === "error" ? describeFailure(category, strategy) : describeRefusal(category);
-    return (
-      <InfoTooltip tip={tip}>
-        <StatusPill tone="danger">{label}</StatusPill>
-      </InfoTooltip>
-    );
-  }
-  return <span className="text-xs text-muted-foreground">—</span>;
-}
-
 /** A note the manifest attaches to one step, shown at the control it concerns. */
 function StepNote({ children }: { children: ReactNode }) {
   return (
@@ -571,7 +521,7 @@ function StepNote({ children }: { children: ReactNode }) {
   );
 }
 
-/** One line of the Configure tab's summary: what a setup step produced. */
+/** One line of the Configuration tab's summary: what a setup step produced. */
 function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:gap-4">
@@ -717,6 +667,7 @@ export default function ConnectorConfigureDialog({
   appCredentialActions,
   initialApp = null,
   setAppLimits,
+  logActions,
 }: Props) {
   const [tab, setTab] = useState<DialogTab>(initialTab);
   const [saving, startSave] = useTransition();
@@ -733,13 +684,13 @@ export default function ConnectorConfigureDialog({
    */
   const [pinnedStep, setPinnedStep] = useState<string | undefined>(undefined);
   /**
-   * Walking the wizard again from Re-setup, on a connector already set up.
+   * Walking the wizard again from Re-configure, on a connector already set up.
    * Until the last step's button is pressed, the wizard stays up even though
    * every step is done; pressing it brings the summary back.
    */
   const [resetting, setResetting] = useState(false);
   /**
-   * A Verify that passed in this dialog, and the admin still on Configure:
+   * A Verify that passed in this dialog, and the admin still on Configuration:
    * "Set up and working" answers that button, so it shows then and only then.
    * Moving to another tab ends it, and a connector set up before the dialog
    * opened never shows it: the summary's rows already say it works.
@@ -1227,7 +1178,7 @@ export default function ConnectorConfigureDialog({
             setOutcome(result);
             // Nothing to advance to — verify is the last step. A pass makes
             // `allDone` true, which swaps the wizard for the summary on its
-            // own, and ends a Re-setup for the same reason. A failure keeps
+            // own, and ends a Re-configure for the same reason. A failure keeps
             // the wizard up, with the reason above. Clearing the pin here
             // would only risk a flash of step one while the revalidated props
             // are still in flight.
@@ -1249,10 +1200,11 @@ export default function ConnectorConfigureDialog({
   /** A public API: no credential, so no permissions and no scope page. */
   const authenticates = (connector.auth?.strategy ?? "none") !== "none";
 
+  // Apps and Methods say how many: what a change here reaches, before opening them.
   const tabs: Array<{ key: DialogTab; label: string }> = [
-    { key: "configure", label: "Configure" },
-    { key: "apps", label: "Apps" },
-    { key: "methods", label: "Methods" },
+    { key: "configure", label: "Configuration" },
+    { key: "apps", label: counted(connector.reach.apps.length, "App") },
+    { key: "methods", label: counted(connector.telemetry.length, "Method") },
     { key: "logs", label: "Usage Logs" },
   ];
 
@@ -1305,12 +1257,12 @@ export default function ConnectorConfigureDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      size="lg"
+      size="xl"
       title={connector.displayName}
       /*
         What the connector's methods allow, from its manifest: nothing an
         admin sets. Only the read-only case is called out; one that can change
-        data says how in the Configure summary and on the Methods tab.
+        data says how in the Configuration summary and on the Methods tab.
       */
       titleAside={
         writes.length === 0 ? <StatusPill tone="neutral">Read-Only</StatusPill> : undefined
@@ -1418,72 +1370,12 @@ export default function ConnectorConfigureDialog({
         )}
 
         {tab === "logs" && (
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-              Last {connector.access.log.length || 100} requests
-            </h3>
-            {connector.access.log.length === 0 ? (
-              <p className="mt-1 text-sm text-muted-foreground">
-                Nothing recorded yet. No app has called this connector.
-              </p>
-            ) : (
-              /*
-                Scrolls inside itself rather than growing the dialog: the panel
-                is a fixed height, and a hundred rows must not be the thing that
-                decides how tall it is.
-              */
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                      <th scope="col" className="py-1.5 pr-3 font-semibold">
-                        When
-                      </th>
-                      <th scope="col" className="py-1.5 pr-3 font-semibold">
-                        App
-                      </th>
-                      <th scope="col" className="py-1.5 pr-3 font-semibold">
-                        User
-                      </th>
-                      <th scope="col" className="py-1.5 pr-3 font-semibold">
-                        Method
-                      </th>
-                      <th scope="col" className="py-1.5 font-semibold">
-                        Result
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {connector.access.log.map((row, i) => (
-                      <tr key={`${row.at}-${i}`} className="align-top">
-                        <td className="whitespace-nowrap py-1.5 pr-3 text-muted-foreground">
-                          <LogTime at={row.at} />
-                        </td>
-                        <td className="py-1.5 pr-3 text-foreground">
-                          {row.appSlug ?? "—"}
-                        </td>
-                        <td className="py-1.5 pr-3 text-muted-foreground">
-                          {/* No user means a scheduled job or a public surface
-                              call, not a missing record. */}
-                          {row.userName ?? "System"}
-                        </td>
-                        <td className="py-1.5 pr-3 font-mono text-xs text-foreground">
-                          {row.method}
-                        </td>
-                        <td className="py-1.5">
-                          <LogResult
-                            outcome={row.outcome}
-                            category={row.errorCategory}
-                            strategy={connector.auth?.strategy}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <ConnectorUsageLogs
+            connectorName={connector.name}
+            latest={connector.access.log}
+            strategy={connector.auth?.strategy}
+            actions={logActions}
+          />
         )}
 
         <section hidden={tab !== "configure"}>
@@ -1572,7 +1464,7 @@ export default function ConnectorConfigureDialog({
                     setPinnedStep(steps[0].id);
                   }}
                 >
-                  Re-setup
+                  Re-configure
                 </Button>
               </div>
             </div>

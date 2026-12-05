@@ -1565,7 +1565,7 @@ export default function AppDetailsDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      size="xl"
+      size="2xl"
       fixedHeight
       title={app.name}
       subtitle={app.description}

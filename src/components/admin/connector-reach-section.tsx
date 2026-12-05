@@ -7,6 +7,7 @@
 import { Suspense, use, useState } from "react";
 import { StatusPill } from "@/components/ui/status";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
+import LucideIcon from "@/components/lucide-icon";
 import {
   OBSERVED_DAYS,
   describeAppReach,
@@ -246,88 +247,97 @@ function AppRow({
   const asksWrites = app.write !== "none" && app.write !== "not-asked";
   const reachableMethods = (limits?.methods ?? []).filter((m) => !m.mutates || asksWrites);
   return (
-    <>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-sm font-medium text-foreground">{app.name}</span>
-        <span className="text-xs text-muted-foreground">{app.optional ? "Optional" : "Required"}</span>
-        {app.active === false && (
-          <InfoTooltip tip="An admin switched it off, so none of its code runs and it calls nothing. Activating it hands it what this row lists.">
-            <StatusPill tone="neutral">Inactive</StatusPill>
-          </InfoTooltip>
-        )}
-        {app.canWriteNow && <StatusPill tone="warning">Changes data</StatusPill>}
-        {app.write === "read-only" && (
-          <InfoTooltip tip="Its entry asks to change data, and this connector is read-only, so its changes are refused before the provider is asked.">
-            <StatusPill tone="neutral">Read-only here</StatusPill>
-          </InfoTooltip>
-        )}
-        {app.narrowing && (
-          <InfoTooltip tip="An admin narrowed what it may call here: its writes, the methods, or both.">
-            <StatusPill tone="neutral">Limited</StatusPill>
-          </InfoTooltip>
-        )}
-        {own && (
-          <InfoTooltip tip="An admin gave it credentials of its own, which it uses instead of the shared ones. It never falls back to the shared ones.">
-            <StatusPill tone={own.state === "ready" ? "success" : own.state === "unreadable" ? "danger" : "warning"}>
-              {OWN_STATE_LABEL[own.state]}
-            </StatusPill>
-          </InfoTooltip>
-        )}
-        <span className="ml-auto flex items-center gap-3">
-          {limits && reachableMethods.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onToggle("limits")}
-              aria-expanded={openLimits}
-              className="text-xs font-medium text-primary underline underline-offset-2 hover:no-underline"
-            >
-              {openLimits ? "Close" : "Limits…"}
-            </button>
+    <div className="flex items-start gap-3">
+      {/* Its icon, as its tile on the Apps page draws it, so the row reads as that app. */}
+      <span
+        aria-hidden
+        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background"
+      >
+        <LucideIcon name={app.icon} className="h-4 w-4 text-muted-foreground" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-sm font-medium text-foreground">{app.name}</span>
+          <span className="text-xs text-muted-foreground">{app.optional ? "Optional" : "Required"}</span>
+          {app.active === false && (
+            <InfoTooltip tip="An admin switched it off, so none of its code runs and it calls nothing. Activating it hands it what this row lists.">
+              <StatusPill tone="neutral">Inactive</StatusPill>
+            </InfoTooltip>
           )}
-          {setup && (
-            <button
-              type="button"
-              onClick={() => onToggle("cred")}
-              aria-expanded={open}
-              className="text-xs font-medium text-primary underline underline-offset-2 hover:no-underline"
-            >
-              {open ? "Close" : own ? "Its own credentials…" : "Give it its own credentials…"}
-            </button>
+          {app.canWriteNow && <StatusPill tone="warning">Changes data</StatusPill>}
+          {app.write === "read-only" && (
+            <InfoTooltip tip="Its entry asks to change data, and this connector is read-only, so its changes are refused before the provider is asked.">
+              <StatusPill tone="neutral">Read-only here</StatusPill>
+            </InfoTooltip>
+          )}
+          {app.narrowing && (
+            <InfoTooltip tip="An admin narrowed what it may call here: its writes, the methods, or both.">
+              <StatusPill tone="neutral">Limited</StatusPill>
+            </InfoTooltip>
+          )}
+          {own && (
+            <InfoTooltip tip="An admin gave it credentials of its own, which it uses instead of the shared ones. It never falls back to the shared ones.">
+              <StatusPill tone={own.state === "ready" ? "success" : own.state === "unreadable" ? "danger" : "warning"}>
+                {OWN_STATE_LABEL[own.state]}
+              </StatusPill>
+            </InfoTooltip>
+          )}
+          <span className="ml-auto flex items-center gap-3">
+            {limits && reachableMethods.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onToggle("limits")}
+                aria-expanded={openLimits}
+                className="text-xs font-medium text-primary underline underline-offset-2 hover:no-underline"
+              >
+                {openLimits ? "Close" : "Limits…"}
+              </button>
+            )}
+            {setup && (
+              <button
+                type="button"
+                onClick={() => onToggle("cred")}
+                aria-expanded={open}
+                className="text-xs font-medium text-primary underline underline-offset-2 hover:no-underline"
+              >
+                {open ? "Close" : own ? "Its own credentials…" : "Give it its own credentials…"}
+              </button>
+            )}
+          </span>
+        </span>
+        <span className="mt-0.5 block text-sm text-foreground">{describeAppReach(app, declaredWrites)}</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">
+          {observedLine(
+            observed,
+            (c) => c.appSlug === app.slug,
+            (method) => callable.has(method),
           )}
         </span>
-      </span>
-      <span className="mt-0.5 block text-sm text-foreground">{describeAppReach(app, declaredWrites)}</span>
-      <span className="mt-0.5 block text-xs text-muted-foreground">
-        {observedLine(
-          observed,
-          (c) => c.appSlug === app.slug,
-          (method) => callable.has(method),
+        {limits && openLimits && (
+          <AppLimitsPanel
+            connectorName={connectorName}
+            appSlug={app.slug}
+            appName={app.name}
+            methods={reachableMethods}
+            asksWrites={asksWrites && reachableMethods.some((m) => m.mutates)}
+            narrowing={app.narrowing}
+            setLimits={limits.setLimits}
+          />
         )}
-      </span>
-      {limits && openLimits && (
-        <AppLimitsPanel
-          connectorName={connectorName}
-          appSlug={app.slug}
-          appName={app.name}
-          methods={reachableMethods}
-          asksWrites={asksWrites && reachableMethods.some((m) => m.mutates)}
-          narrowing={app.narrowing}
-          setLimits={limits.setLimits}
-        />
-      )}
-      {setup && open && (
-        <AppCredentialsPanel
-          connectorName={connectorName}
-          connectorDisplayName={setup.displayName}
-          appSlug={app.slug}
-          appName={app.name}
-          fields={setup.fields}
-          isOAuth={setup.isOAuth}
-          own={own}
-          actions={setup.actions}
-        />
-      )}
-    </>
+        {setup && open && (
+          <AppCredentialsPanel
+            connectorName={connectorName}
+            connectorDisplayName={setup.displayName}
+            appSlug={app.slug}
+            appName={app.name}
+            fields={setup.fields}
+            isOAuth={setup.isOAuth}
+            own={own}
+            actions={setup.actions}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 

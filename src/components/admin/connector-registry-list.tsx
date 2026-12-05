@@ -18,6 +18,7 @@ import {
 import type { ConnectorReach, LastMethodCalls, ObservedCalls, OwnCredentialStatus } from "@/lib/connectors/reach";
 import type { AppCredentialActions } from "./app-credentials-panel";
 import type { SetAppLimits } from "./app-limits-panel";
+import type { ConnectorLogActions } from "./connector-usage-logs";
 import type { ConnectorConfigState } from "@/lib/connectors/status";
 import type { ConnectorReplacement } from "@/lib/connectors/switch";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
@@ -149,6 +150,8 @@ interface Props {
   initialApp?: string | null;
   /** Narrow one app's reach on a connector, from its Reach row. */
   setAppLimits?: SetAppLimits;
+  /** Read a connector's Usage Logs by filter, and what the filters offer. */
+  logActions?: ConnectorLogActions;
 }
 
 /** What Reset deletes, in the words of its confirmation. */
@@ -182,6 +185,7 @@ export default function ConnectorRegistryList({
   appCredentialActions,
   initialApp = null,
   setAppLimits,
+  logActions,
   proposal = null,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -435,6 +439,7 @@ export default function ConnectorRegistryList({
           appCredentialActions={appCredentialActions}
           initialApp={openedFromUrl ? initialApp : null}
           setAppLimits={setAppLimits}
+          logActions={logActions}
           // The Remove dialog replaces this one rather than stacking on it:
           // two focus traps at once, and the setup of a connector that is going.
           onRemove={() => {

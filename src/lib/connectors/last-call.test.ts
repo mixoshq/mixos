@@ -90,23 +90,26 @@ test("a failure is red, in words, never the raw category", () => {
   assert.match(badge.tip ?? "", /rate limit/);
 });
 
+const CATEGORIES = [
+  "unconfigured",
+  "auth_failed",
+  "forbidden",
+  "rate_limited",
+  "not_found",
+  "invalid_request",
+  "conflict",
+  "payload_too_large",
+  "timeout",
+  "upstream_error",
+  "network_error",
+  "unexpected_response",
+];
+
+const REASONS = ["narrowed", "write-not-asked", "write-not-allowed", "budget", "disabled"];
+
 test("every failure category has its own words, and an unknown one says it failed", () => {
-  const categories = [
-    "unconfigured",
-    "auth_failed",
-    "forbidden",
-    "rate_limited",
-    "not_found",
-    "invalid_request",
-    "conflict",
-    "payload_too_large",
-    "timeout",
-    "upstream_error",
-    "network_error",
-    "unexpected_response",
-  ];
-  const labels = categories.map((c) => describeFailure(c).label);
-  assert.equal(new Set(labels).size, categories.length, "no two read the same");
+  const labels = CATEGORIES.map((c) => describeFailure(c).label);
+  assert.equal(new Set(labels).size, CATEGORIES.length, "no two read the same");
   for (const label of labels) assert.doesNotMatch(label, /_|^Failed$/);
   assert.equal(describeFailure("something_new").label, "Failed");
   assert.equal(describeFailure(null).label, "Failed");
@@ -154,7 +157,7 @@ test("a refusal is red, and says MixOS blocked it, with why", () => {
 
 test("every refusal reason has its words, and an unknown one still says MixOS blocked it", () => {
   assert.deepEqual(
-    ["narrowed", "write-not-asked", "write-not-allowed", "budget", "disabled"].map((r) => describeRefusal(r).label),
+    REASONS.map((r) => describeRefusal(r).label),
     [
       "Blocked by MixOS: this app's limits leave it out",
       "Blocked by MixOS: the app didn't ask to change data",
@@ -165,6 +168,24 @@ test("every refusal reason has its words, and an unknown one still says MixOS bl
   );
   assert.equal(describeRefusal("undeclared").label, "Blocked by MixOS");
   assert.equal(describeRefusal(null).label, "Blocked by MixOS");
+});
+
+test("a tip that sends the admin to a tab names one the connector dialog has", () => {
+  // The dialog's tabs, as prose names them: its band counts the middle two.
+  const tabs = ["Configuration", "Apps", "Methods", "Usage Logs"];
+  const tips = [
+    ...CATEGORIES.map((c) => describeFailure(c).tip),
+    describeFailure("forbidden", "oauth2_authorization_code").tip,
+    ...REASONS.map((r) => describeRefusal(r).tip),
+  ];
+  let named = 0;
+  for (const tip of tips) {
+    for (const [, tab] of tip.matchAll(/the ([A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)*) tab\b/g)) {
+      named++;
+      assert.ok(tabs.includes(tab), `"${tab} tab" in: ${tip}`);
+    }
+  }
+  assert.ok(named > 0, "some tip names a tab");
 });
 
 test("while the history streams it says so, and when it can't be read it says that, not that nothing was called", () => {
