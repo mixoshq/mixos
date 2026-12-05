@@ -3,8 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * The connector dialog, rendered on the server: its tabs, Configure first and
- * no Details or Scopes; the Read-Only badge beside the name; the Configure
+ * The connector dialog, rendered on the server: its tabs, Configuration first and
+ * no Details or Scopes; the Read-Only badge beside the name; the Configuration
  * wizard with no step for read-only, and the summary a finished setup gives
  * way to, with its one way back in and no "Set up and working" on opening; the Methods tab's Last used line and its
  * "Scope refused"; Usage Logs' failures and refusals in words. And the tile
@@ -41,7 +41,7 @@ function connector(over: Partial<ConnectorWithStatus> = {}): ConnectorWithStatus
   const telemetry = over.telemetry ?? [READ, WRITE];
   const reach = connectorReach({
     connector: { name: "crm", telemetry },
-    apps: [{ slug: "pipeline", name: "Pipeline", connectorRequirements: [{ name: "crm", optional: false, access: "write" }] }],
+    apps: [{ slug: "pipeline", name: "Pipeline", icon: "kanban", connectorRequirements: [{ name: "crm", optional: false, access: "write" }] }],
     active: { pipeline: false },
     disabled: false,
     changesAllowed: true,
@@ -112,7 +112,7 @@ test("mid-setup, the wizard shows its step and Back/Next, and no row of shortcut
   const words = dialog(connector());
   assert.match(words, /Verify the connection/);
   assert.match(words, /Back/);
-  assert.doesNotMatch(words, /Update credentials|Change access|Reconnect|Verify again|Re-setup/);
+  assert.doesNotMatch(words, /Update credentials|Change access|Reconnect|Verify again|Re-configure/);
 });
 
 test("the credentials step has one way on, Next, which submits the form", () => {
@@ -151,7 +151,7 @@ test("a connector declaring no method has no methods step", () => {
   assert.doesNotMatch(words, /This connector's methods/);
 });
 
-test("set up, the wizard gives way to what it produced, with Re-setup at the bottom", () => {
+test("set up, the wizard gives way to what it produced, with Re-configure at the bottom", () => {
   const words = dialog(connector({ verification: VERIFIED }));
   // Set up before the dialog opened: no banner, which answers only a Verify
   // just passed here. The rows say it works.
@@ -159,7 +159,7 @@ test("set up, the wizard gives way to what it produced, with Re-setup at the bot
   assert.match(words, /Credentials API Key saved/);
   assert.match(words, /Connection Works — Found 3 deals\./);
   assert.match(words, /Changes data Yes, through 1 method, for apps that ask to\./);
-  assert.match(words, /for apps that ask to\. Re-setup /, "last, below the summary");
+  assert.match(words, /for apps that ask to\. Re-configure /, "last, below the summary");
   assert.doesNotMatch(words, /Verify the connection|Back|Next|Update credentials|Change access|Verify again/);
 });
 
@@ -170,16 +170,23 @@ test("the summary of a read-only connector says it changes nothing", () => {
   assert.match(words, /Changes data No\. Every method only reads\./);
 });
 
-test("the tabs start at Configure, which opens by default, and there is no Details or Scopes", () => {
+test("the tabs start at Configuration, which opens by default, and there is no Details or Scopes", () => {
   const { labels, selected } = tabsOf(dialogHtml(connector()));
-  assert.deepEqual(labels, ["Configure", "Apps", "Methods", "Usage Logs"]);
-  assert.deepEqual(selected, ["Configure"]);
+  assert.deepEqual(labels, ["Configuration", "1 App", "2 Methods", "Usage Logs"]);
+  assert.deepEqual(selected, ["Configuration"]);
   assert.match(dialog(connector()), /Verify the connection/);
+});
+
+test("Apps and Methods count what they list, one and many", () => {
+  const one = connector({ telemetry: [READ] });
+  const none = { ...one, reach: { ...one.reach, apps: [] } };
+  assert.deepEqual(tabsOf(dialogHtml(one)).labels.slice(1, 3), ["1 App", "1 Method"]);
+  assert.deepEqual(tabsOf(dialogHtml(none)).labels.slice(1, 3), ["0 Apps", "1 Method"]);
 });
 
 test("the Apps tab lists each app that declares the connector", () => {
   const words = dialog(connector(), "apps");
-  assert.deepEqual(tabsOf(dialogHtml(connector(), "apps")).selected, ["Apps"]);
+  assert.deepEqual(tabsOf(dialogHtml(connector(), "apps")).selected, ["1 App"]);
   assert.match(words, /Reach/);
   assert.match(words, /Pipeline/);
 });
@@ -326,8 +333,8 @@ test("Usage Logs words a failure, and a call MixOS blocked, the way the badges d
         granted: [],
         grantedKnown: false,
         log: [
-          { method: "createDeal", appSlug: "pipeline", userName: null, outcome: "refused", errorCategory: "narrowed", at: 2 },
-          { method: "listDeals", appSlug: "pipeline", userName: "Ana", outcome: "error", errorCategory: "rate_limited", at: 1 },
+          { method: "createDeal", appSlug: "pipeline", appName: "Pipeline", userName: null, outcome: "refused", errorCategory: "narrowed", at: 2 },
+          { method: "listDeals", appSlug: "pipeline", appName: "Pipeline", userName: "Ana", outcome: "error", errorCategory: "rate_limited", at: 1 },
         ],
       },
     }),

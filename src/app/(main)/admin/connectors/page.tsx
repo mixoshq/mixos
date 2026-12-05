@@ -22,6 +22,7 @@ import {
 import { registryConfigState, savedFieldKeys } from "@/lib/connectors/status";
 import { getUserTokens } from "@/lib/connectors/user-config";
 import { getConnectorLog, grantedScopes } from "@/lib/connectors/access";
+import { readConnectorLog, readConnectorLogFacets } from "@/lib/connectors/log-actions";
 import { getScopeStatus } from "@/lib/connectors/scope-status";
 import { getConnectorDependents } from "@/lib/connectors/dependents";
 import { getLastMethodCalls, getObservedConnectorCalls } from "@/lib/connectors/observed";
@@ -190,7 +191,7 @@ export default async function ConnectorsAdminPage({
       // what has actually run. Neither is the other's evidence.
       const access = {
         ...grantedScopes(grant),
-        log: await getConnectorLog(c.name),
+        log: (await getConnectorLog(c.name)) ?? [],
       };
       // Cached, never fetched during render: a page load must not depend on a
       // third party's docs site being up. The admin refreshes it explicitly.
@@ -552,6 +553,7 @@ export default async function ConnectorsAdminPage({
         }}
         initialApp={openApp}
         setAppLimits={setAppLimits}
+        logActions={{ read: readConnectorLog, facets: readConnectorLogFacets }}
       />
       <ConnectorsNotInBuild connectors={notInBuild} />
     </div>

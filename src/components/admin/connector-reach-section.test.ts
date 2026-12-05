@@ -35,9 +35,9 @@ const METHODS: ConnectorTelemetryDefinition[] = [
 ];
 
 const APPS = [
-  { slug: "pipeline", name: "Pipeline", connectorRequirements: [{ name: "crm", optional: false, access: "write" as const }] },
-  { slug: "reports", name: "Reports", connectorRequirements: [{ name: "crm", optional: true, access: "read" as const }] },
-  { slug: "archive", name: "Archive", connectorRequirements: [{ name: "crm", optional: false, access: "write" as const }] },
+  { slug: "pipeline", name: "Pipeline", icon: "kanban", connectorRequirements: [{ name: "crm", optional: false, access: "write" as const }] },
+  { slug: "reports", name: "Reports", icon: "chart-bar", connectorRequirements: [{ name: "crm", optional: true, access: "read" as const }] },
+  { slug: "archive", name: "Archive", icon: "archive", connectorRequirements: [{ name: "crm", optional: false, access: "write" as const }] },
 ];
 
 function props(over: Partial<ReachSectionProps> & { changesAllowed?: boolean; active?: Record<string, boolean> | null } = {}) {
@@ -89,6 +89,13 @@ test("each app: required or optional, whether it runs, and what it may call", ()
   assert.match(words, /Archive Required Inactive Can call 3 methods, 1 of which changes data\./);
   assert.doesNotMatch(words, /Archive Required Inactive Changes data/);
   assert.match(words, /MCP tools and search only ever read\./);
+});
+
+test("each app's row carries its icon, hidden from a screen reader", () => {
+  const html = renderToStaticMarkup(createElement(ReachList, { ...props(), observed: { state: "read", calls: [] } }));
+  for (const icon of ["kanban", "chart-bar", "archive"]) {
+    assert.match(html, new RegExp(`<span aria-hidden="true"[^>]*><svg[^>]*lucide-${icon}`), icon);
+  }
 });
 
 test("read-only: an app that asks to change data says so, and nothing is counted as writing", () => {

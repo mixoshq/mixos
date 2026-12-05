@@ -47,10 +47,10 @@ next year.
 
 | Tab | Built from | You write |
 | --- | --- | --- |
-| **Configure** | the platform's save / authorize / verify steps, plus your provider-side steps; once they are done, a summary of what they produced | **`setup`** |
+| **Configuration** | the platform's save / authorize / verify steps, plus your provider-side steps; once they are done, a summary of what they produced | **`setup`** |
 | **Apps** | other apps' manifests and switches, the last 30 days of `telemetry_events`, each app's own credentials and limits | *nothing structural* |
 | **Methods** | `telemetry`: each method, its operation and description, whether it changes data, its latest call from `telemetry_events`, and **Scope refused** where the grant lacks a scope it needs; citing `auth.scopesUrl` | **`telemetry[].scopes`**, **`auth.scopesUrl`** |
-| **Usage Logs** | `telemetry_events` — the last 100 recorded calls | *nothing* |
+| **Usage Logs** | `telemetry_events`: the last 100 recorded calls, filtered by app, user and method | *nothing* |
 
 So there are exactly **three authored surfaces**:
 
@@ -89,7 +89,10 @@ The status pill lives in the **tab band**, not in a panel: status belongs to the
 connection rather than to any one view of it, so it stays put while the tabs
 change beneath it. The header carries the icon, the display name and the
 `description`; the footer carries provenance — last updated, and the author.
-The dialog opens on **Configure**.
+The dialog opens on **Configuration**. The **Apps** and **Methods** tabs say how
+many they list ("1 App", "23 Methods"), so an admin sees what a change reaches
+before opening either. Once setup is done, **Re-configure**, below the
+Configuration summary, walks the wizard again from its first step.
 
 Only an enabled connector has the dialog. A disabled connector's tile offers
 **Enable** in place of **Configure**, **Delete** (the dialog footer's Remove),
@@ -100,7 +103,7 @@ an app's own credentials stay. Enabling it again starts the wizard from the
 first step. A link back to a disabled connector, such as the OAuth return,
 lands on the grid.
 
-Tabs are **never filtered or disabled**: all four (Configure, Apps, Methods and
+Tabs are **never filtered or disabled**: all four (Configuration, Apps, Methods and
 Usage Logs) render for every connector, and one with nothing to show says why
 in words — a connector that declares no methods, a log no app has written to
 yet. A disabled tab poses a question ("why can't I
@@ -200,6 +203,18 @@ Below the list, or in its place when the connector declares no methods, sit
 the link to the provider's scope documentation (`auth.scopesUrl`) and, for an
 API-key or HTTP Basic connector, a note that what the credential may do was
 decided in the provider's console.
+
+### The Usage Logs tab
+
+It opens on the connector's latest 100 calls: when, which app, which user,
+which method, and the result, worded as the Methods tab's badges word it.
+Three dropdowns narrow them, by **App**, **User** and **Method**, each offering
+every value among the calls kept (`MIXOS_CONNECTOR_TELEMETRY_DAYS`), plus
+**No app** or **System (no user)** when some calls had none: a scheduled job,
+a webhook, an account since deleted. A filter asks the server, which searches
+every call kept rather than the 100 already shown, so an older call is found;
+the heading then says how many matched. A name two users share carries each
+one's email.
 
 ---
 
