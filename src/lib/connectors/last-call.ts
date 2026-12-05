@@ -60,11 +60,11 @@ export type LastCallsState =
 const FAILURES: Record<ConnectorErrorCategory, { label: string; tip: string }> = {
   unconfigured: {
     label: "Not set up",
-    tip: "The connector had no credentials. Finish its setup on the Configure tab.",
+    tip: "The connector had no credentials. Finish its setup on the Configuration tab.",
   },
   auth_failed: {
     label: "Credentials rejected",
-    tip: "The provider rejected the credentials. Re-enter them, or connect again, on the Configure tab, then verify.",
+    tip: "The provider rejected the credentials. Re-enter them, or connect again, on the Configuration tab, then verify.",
   },
   forbidden: {
     label: "Permission denied",

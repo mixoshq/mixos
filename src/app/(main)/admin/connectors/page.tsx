@@ -191,7 +191,7 @@ export default async function ConnectorsAdminPage({
       // what has actually run. Neither is the other's evidence.
       const access = {
         ...grantedScopes(grant),
-        log: (await getConnectorLog(c.name)) ?? [],
+        log: await getConnectorLog(c.name),
       };
       // Cached, never fetched during render: a page load must not depend on a
       // third party's docs site being up. The admin refreshes it explicitly.

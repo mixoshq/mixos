@@ -43,8 +43,11 @@ export interface ConnectorAccess {
    */
   granted: string[];
   grantedKnown: boolean;
-  /** The most recent calls, newest first. */
-  log: ConnectorLogEntry[];
+  /**
+   * The most recent calls, newest first; null when they couldn't be read, which
+   * the Usage Logs tab must not show as "nothing recorded yet".
+   */
+  log: ConnectorLogEntry[] | null;
 }
 
 /**

@@ -107,3 +107,13 @@ test("no actions, or nothing recorded: no filters", () => {
   assert.doesNotMatch(empty, /All apps/);
   assert.match(empty, /Nothing recorded yet\. No app has called this connector\./);
 });
+
+test("calls the page couldn't read say so, not that nothing was recorded", () => {
+  const actions = { read: async () => [], facets: async () => FACETS };
+  const html = text(
+    renderToStaticMarkup(createElement(ConnectorUsageLogs, { connectorName: "crm", latest: null, actions })),
+  );
+  assert.match(html, /Couldn(?:'|&#x27;)t read the calls\./);
+  assert.doesNotMatch(html, /Nothing recorded yet/);
+  assert.doesNotMatch(html, /All apps/);
+});

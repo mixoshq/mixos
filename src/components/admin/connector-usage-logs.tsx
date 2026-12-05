@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { StatusPill } from "@/components/ui/status";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
@@ -105,8 +105,8 @@ export default function ConnectorUsageLogs({
   actions,
 }: {
   connectorName: string;
-  /** The latest calls, unfiltered, as the page read them. */
-  latest: ConnectorLogEntry[];
+  /** The latest calls, unfiltered, as the page read them; null when it couldn't. */
+  latest: ConnectorLogEntry[] | null;
   /** How the connector signs in, for a failure's advice. */
   strategy?: ConnectorAuthStrategy;
   /** Absent where nothing passes them (a test): then there are no filters. */
@@ -117,7 +117,12 @@ export default function ConnectorUsageLogs({
   const [choices, setChoices] = useState<Choices>(EVERY);
   /** What the server sent for the current choices; null while they are all "all". */
   const [matched, setMatched] = useState<{ rows: ConnectorLogEntry[] | null } | null>(null);
-  const [reading, startRead] = useTransition();
+  /**
+   * Whether the latest request is still out. Not a transition's pending flag:
+   * that stays set until every request it started has answered, so clearing
+   * the filters mid-read would leave the unfiltered rows dimmed.
+   */
+  const [reading, setReading] = useState(false);
   /** Only the latest request's answer is shown: an earlier one can arrive after it. */
   const request = useRef(0);
 
@@ -138,13 +143,19 @@ export default function ConnectorUsageLogs({
     const id = ++request.current;
     if (next.app === "all" && next.user === "all" && next.method === "all") {
       setMatched(null);
+      setReading(false);
       return;
     }
     if (!actions) return;
-    startRead(async () => {
-      const rows = await actions.read(connectorName, toFilter(next)).catch(() => null);
-      if (id === request.current) setMatched({ rows });
-    });
+    setReading(true);
+    actions
+      .read(connectorName, toFilter(next))
+      .catch(() => null)
+      .then((rows) => {
+        if (id !== request.current) return;
+        setMatched({ rows });
+        setReading(false);
+      });
   }
 
   const filtered = matched !== null;
@@ -158,7 +169,7 @@ export default function ConnectorUsageLogs({
         {rows ? logHeading(rows, filtered) : "Requests"}
       </h3>
 
-      {actions && (latest.length > 0 || any) && (
+      {actions && ((latest?.length ?? 0) > 0 || any) && (
         <div className="mt-2 space-y-1">
           <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
             <LogFilter
