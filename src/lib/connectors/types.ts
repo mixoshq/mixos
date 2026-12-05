@@ -143,7 +143,9 @@ export type ConnectorAuthStrategy =
   | "apiKey"
   | "basic"
   | "oauth2_client_credentials"
-  | "oauth2_authorization_code";
+  | "oauth2_authorization_code"
+  /** AWS Signature Version 4: every request signed with an access key and secret (S3 and S3-compatible stores). */
+  | "awsSigV4";
 
 /** How a scope's own description classifies it. Derived, never hand-written. */
 export type ConnectorScopeAccess = "read" | "write" | "read-write";
@@ -194,6 +196,17 @@ export interface ConnectorAuthPolicy {
   tokenAuth?: "basic" | "post";
   /** oauth2_authorization_code: authorization endpoint. */
   authorizeUrl?: string;
+  /**
+   * awsSigV4: the signing service, such as "s3". Required for that strategy.
+   */
+  service?: string;
+  /**
+   * awsSigV4: the signing region, such as "us-east-1", or "auto" for
+   * Cloudflare R2. A `region` credential, when the connector has one, wins, so
+   * an admin can choose it — as a `baseUrl` credential wins over
+   * `http.baseUrl`.
+   */
+  region?: string;
   /**
    * oauth2_*: every scope this API documents, each flagged with whether this
    * connector asks for it. Only the `requested` ones are sent at authorization
