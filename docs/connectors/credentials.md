@@ -29,6 +29,37 @@ const items = await myService.listItems();
 import from `@connectors/my-service-3f9a2c1b`. See [Usage in Apps](usage-in-apps.md) for
 the whole route.
 
+## Optional fields
+
+A field the connector works without takes `"optional": true` in
+`credentialFields`: an API host only an EU account fills in, say.
+
+```json
+"credentialFields": [
+  { "key": "apiKey", "label": "API Key", "type": "password" },
+  { "key": "baseUrl", "label": "API host", "type": "text", "optional": true }
+]
+```
+
+- **The form** labels it "API host (optional)", never stars or requires it,
+  and leaves it out of the step's name ("Save your API Key"). Leave
+  "(optional)" out of the label: MixOS writes it.
+- **Saving** skips a blank field, as for any other, and a blank field keeps
+  what is stored. There is no clearing one from the form.
+- **Readiness** never waits for one. A connector reads as Configured once its
+  `auth.credentialKeys` hold values; with none declared, a value in an
+  optional field alone doesn't count, and a public API whose only fields are
+  optional is ready with nothing saved
+  ([`status.ts`](../../src/lib/connectors/status.ts)).
+- **The build refuses** `optional` on a key the connector can't work
+  without: one of `auth.credentialKeys` (authorization code's
+  `clientId`/`clientSecret` by default), the webhook's `secretKey`, or a
+  sign-in connector's `clientId`/`clientSecret`.
+
+A field without the flag is required until anything is saved; after that,
+blank keeps what is stored, so an admin can replace one value without
+re-entering the rest.
+
 ## Updating Credentials
 
 Credentials can be updated at any time through the Connector Registry admin page. The new credentials take effect on the next request — no restart required. The platform decrypts credentials fresh each time an app context is built.
@@ -72,8 +103,8 @@ them in `credentialFields`, and never read them from a connector method.
 ## An app's own credentials
 
 A tenant connector's credentials are shared by every app that declares it. An
-admin can give one app its own instead, from that app's row in the Reach
-section of the connector's Details tab (**Give it its own credentials…**): a
+admin can give one app its own instead, from that app's row on the
+connector's Apps tab (**Give it its own credentials…**): a
 narrower API key, or, for OAuth, a client and a grant of its own, connected
 with **Connect its account**. That app then reaches the provider with those,
 everywhere its code uses the connector, and every other app keeps the shared
@@ -84,10 +115,12 @@ ones.
 - They never fall back to the shared ones. If they can't be read, the app has
   the connector unconfigured until an admin enters them again or chooses
   **Use the shared credentials**.
-- An app's own OAuth grant asks for the write scopes only if the app's entry
-  asks for `"access": "write"` and the connector may change data.
-- Webhooks, Disable and Allow changes stay per connector. A user-scoped
-  connector has none: each person's grant is already their own.
+- An app's own OAuth grant asks for the scopes the shared grant asks for, the
+  write ones included. What keeps an app that only reads from writing is
+  MixOS, as with the shared grant: its entry not asking for
+  `"access": "write"`, or an admin's limits on it.
+- Webhooks and Disable stay per connector. A user-scoped connector has none:
+  each person's grant is already their own.
 - **Verify its connection** tests them, not the shared ones.
 
 Nothing changes for the connector's author: the same `initialize()` receives
@@ -127,6 +160,14 @@ Disabling keeps the credentials, and each person's grant for a user-scoped
 connector, so enabling needs nothing entered again. It doesn't make a leaked
 credential safe: if you suspect a leak, revoke the credential at the provider,
 then enter a new one here.
+
+A disabled connector has no Configure dialog until it is enabled. Its tile
+offers **Reset** instead, once it holds a setup: after asking, it deletes the
+saved credentials, the deployment's grant, the record of when it was last
+verified and that grant's scope snapshot, so enabling it starts the setup
+again from the first step. Each person's own connection to a user-scoped
+connector, and any app's own credentials, stay. Reset is refused while the
+connector is enabled, and recorded in the audit log as `connector.reset`.
 
 ---
 

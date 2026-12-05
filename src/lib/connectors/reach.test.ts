@@ -27,6 +27,7 @@ const app = (
 ): ReachApp => ({
   slug,
   name: slug[0].toUpperCase() + slug.slice(1),
+  icon: "box",
   connectorRequirements: [{ name: connector, optional, access }],
 });
 

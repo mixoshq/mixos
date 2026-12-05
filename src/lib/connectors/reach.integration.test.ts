@@ -55,8 +55,8 @@ async function loadPlatform() {
     ...(await import("@/generated/app-registry")),
     ...(await import("./config")),
     ...(await import("./observed")),
+    ...(await import("./access")),
     ...(await import("./reach")),
-    ...(await import("./writable-admin")),
     ...(await import("@/lib/apps/access")),
     ...(await import("@/lib/apps/context")),
     platformSql: (await import("@/lib/db/client")).sql,
@@ -152,9 +152,11 @@ describe("Reach", { skip }, () => {
       returning id, email
     `;
     await p.saveConnectorConfig(KEYED, { apiKey: "key-1" }, user.id);
-    await p.setConnectorChanges(KEYED, true, { id: user.id, email: user.email });
-    // Allowed, then read-only again below, so the refused write is refused by Allow changes.
-    await p.setConnectorChanges(KEYED, false, { id: user.id, email: user.email });
+    // An admin took the writer's writes away, so its write below is refused.
+    await sql`
+      insert into public.connector_app_access (connector_name, app_slug, writes, methods)
+      values (${KEYED}, ${WRITER}, 'deny', null)
+    `;
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -186,12 +188,12 @@ describe("Reach", { skip }, () => {
 
     const writer = await connectorsOf(WRITER);
     await writer.listItems();
-    // Read-only: the facade refuses it before the connector is called, and
+    // Limited: the facade refuses it before the connector is called, and
     // records it as refused (src/lib/apps/detection.ts).
     await assert.rejects(
       async () => writer.createItem({ name: "x" }),
       (err: { category?: string; userMessage?: string }) =>
-        err.category === "forbidden" && /read-only here/.test(err.userMessage ?? ""),
+        err.category === "forbidden" && /an administrator limited what it may call/.test(err.userMessage ?? ""),
     );
     await settled(5);
 
@@ -217,6 +219,111 @@ describe("Reach", { skip }, () => {
     ]);
     assert.deepEqual(observed[OTHER], [{ appSlug: READER, appName: "Reader", method: "listThings", calls: 1, errors: 0, refused: 0 }]);
     assert.deepEqual(observed.unused, []);
+  });
+
+  test("each declared method's latest call, whoever made it and however it went, through its own index", async () => {
+    const LAST = `last-${run}`;
+    await sql`
+      insert into public.telemetry_events
+        (source_type, source_slug, caller_app_slug, event_name, outcome, error_category, created_at)
+      values ('connector', ${LAST}, ${READER}, 'read', 'ok', null, now() - interval '2 hours'),
+             -- Later, by another app, and failed: it wins.
+             ('connector', ${LAST}, ${WRITER}, 'read', 'error', 'rate_limited', now() - interval '1 hour'),
+             ('connector', ${LAST}, ${READER}, 'write', 'error', 'forbidden', now() - interval '3 hours'),
+             -- Refused by the platform, and latest: it wins too.
+             ('connector', ${LAST}, ${WRITER}, 'write', 'refused', 'narrowed', now() - interval '2 hours'),
+             ('connector', ${LAST}, 'gone-app', 'list', 'ok', null, now() - interval '5 days'),
+             -- Not a method asked for, another connector's, and not a connector call.
+             ('connector', ${LAST}, ${READER}, 'undeclared', 'refused', 'undeclared', now()),
+             ('connector', ${OTHER}, ${READER}, 'never', 'ok', null, now()),
+             ('route', ${LAST}, ${READER}, 'never', 'ok', null, now())
+    `;
+
+    const last = await p.getLastMethodCalls([
+      { name: LAST, methods: ["read", "write", "list", "never"] },
+      { name: "unused", methods: ["x"] },
+      { name: "nothing-declared", methods: [] },
+    ]);
+    assert.ok(last);
+    const shape = Object.fromEntries(
+      Object.entries(last[LAST]).map(([method, c]) => [method, [c.appSlug, c.appName, c.outcome, c.category]]),
+    );
+    assert.deepEqual(shape, {
+      read: [WRITER, "Writer", "error", "rate_limited"],
+      write: [WRITER, "Writer", "refused", "narrowed"],
+      list: ["gone-app", null, "ok", null],
+    });
+    const hoursAgo = (Date.now() - last[LAST].read.at) / 3_600_000;
+    assert.ok(hoursAgo > 0.9 && hoursAgo < 1.1, `epoch millis, about an hour ago (${hoursAgo})`);
+    assert.deepEqual(last.unused, {});
+    assert.deepEqual(last["nothing-declared"], {});
+    assert.deepEqual(await p.getLastMethodCalls([]), {});
+
+    // Per method, the planner reaches the newest row through the index, not
+    // the connector's whole history.
+    const plan = await sql.begin(async (tx) => {
+      await tx`set local enable_seqscan = off`;
+      return tx`
+        explain select created_at from public.telemetry_events
+         where source_type = 'connector' and source_slug = ${LAST} and event_name = 'read'
+         order by created_at desc limit 1
+      `;
+    });
+    assert.match(plan.map((r) => r["QUERY PLAN"]).join("\n"), /idx_telemetry_events_connector_method/);
+  });
+
+  test("the Usage Logs: a filter searches every call kept, and the facets list who called and what", async () => {
+    const LOG = `log-${run}`;
+    const [ana] = await sql`insert into public.users (email, display_name) values (${`ana-${run}@mixos.test`}, 'Ana') returning id`;
+    const [bo] = await sql`insert into public.users (email, display_name) values (${`bo-${run}@mixos.test`}, 'Bo') returning id`;
+    // A hundred and twenty recent calls by Reader for Ana, then older ones the
+    // latest hundred leave out.
+    await sql`
+      insert into public.telemetry_events (source_type, source_slug, caller_app_slug, user_id, event_name, outcome, created_at)
+      select 'connector', ${LOG}, ${READER}, ${ana.id}::uuid, 'listDeals', 'ok', now() - make_interval(mins => g)
+        from generate_series(1, 120) g
+    `;
+    await sql`
+      insert into public.telemetry_events
+        (source_type, source_slug, caller_app_slug, user_id, event_name, outcome, error_category, created_at)
+      values ('connector', ${LOG}, ${WRITER}, ${bo.id}::uuid, 'createDeal', 'error', 'forbidden', now() - interval '10 days'),
+             ('connector', ${LOG}, null, ${ana.id}::uuid, 'getDeal', 'ok', null, now() - interval '11 days'),
+             ('connector', ${LOG}, ${READER}, null, 'getDeal', 'ok', null, now() - interval '12 days'),
+             -- Another connector's, and not a connector call.
+             ('connector', ${OTHER}, ${WRITER}, ${bo.id}::uuid, 'elsewhere', 'ok', null, now()),
+             ('route', ${LOG}, ${WRITER}, ${bo.id}::uuid, 'elsewhere', 'ok', null, now())
+    `;
+    const shape = (rows: Awaited<ReturnType<typeof p.getConnectorLog>>) =>
+      rows?.map((r) => [r.appSlug, r.appName, r.userName, r.method]);
+
+    const latest = await p.getConnectorLog(LOG);
+    assert.equal(latest?.length, 100);
+    assert.ok(latest?.every((r) => r.appSlug === READER && r.appName === "Reader" && r.method === "listDeals"));
+
+    // Past the latest hundred, by each filter.
+    const old = [[WRITER, "Writer", "Bo", "createDeal"]];
+    assert.deepEqual(shape(await p.getConnectorLog(LOG, { app: WRITER })), old);
+    assert.deepEqual(shape(await p.getConnectorLog(LOG, { user: bo.id })), old);
+    assert.deepEqual(shape(await p.getConnectorLog(LOG, { method: "createDeal" })), old);
+    // None: no app, no user.
+    assert.deepEqual(shape(await p.getConnectorLog(LOG, { app: null })), [[null, null, "Ana", "getDeal"]]);
+    assert.deepEqual(shape(await p.getConnectorLog(LOG, { user: null })), [[READER, "Reader", null, "getDeal"]]);
+    // Together, every filter holds.
+    assert.deepEqual(shape(await p.getConnectorLog(LOG, { app: READER, method: "getDeal" })), [[READER, "Reader", null, "getDeal"]]);
+    assert.deepEqual(await p.getConnectorLog(LOG, { app: WRITER, method: "getDeal" }), []);
+
+    const facets = await p.getConnectorLogFacets(LOG);
+    assert.ok(facets);
+    assert.deepEqual(
+      new Set(facets.apps.map((a) => `${a.slug}:${a.name}`)),
+      new Set([`${READER}:Reader`, `${WRITER}:Writer`, "null:null"]),
+    );
+    assert.deepEqual(
+      new Set(facets.users.map((u) => `${u.id}:${u.name}:${u.email}`)),
+      new Set([`${ana.id}:Ana:ana-${run}@mixos.test`, `${bo.id}:Bo:bo-${run}@mixos.test`, "null:null:null"]),
+    );
+    assert.deepEqual(facets.methods, ["createDeal", "getDeal", "listDeals"]);
+    assert.deepEqual(await p.getConnectorLogFacets("unused"), { apps: [], users: [], methods: [] });
   });
 
   test("with the apps' switches read from the table, who can change data", async () => {
@@ -249,7 +356,10 @@ describe("Reach", { skip }, () => {
     await sql`alter table public.apps rename to apps_away`;
     try {
       assert.equal(await quietly(() => p.getObservedConnectorCalls([KEYED])), null);
+      assert.equal(await quietly(() => p.getLastMethodCalls([{ name: KEYED, methods: ["listItems"] }])), null);
       assert.equal(await quietly(() => p.readAppActiveMap()), null);
+      assert.equal(await quietly(() => p.getConnectorLog(KEYED)), null);
+      assert.equal(await quietly(() => p.getConnectorLogFacets(KEYED)), null);
     } finally {
       await sql`alter table public.telemetry_events_away rename to telemetry_events`;
       await sql`alter table public.apps_away rename to apps`;

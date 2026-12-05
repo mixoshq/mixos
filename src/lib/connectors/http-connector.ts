@@ -15,6 +15,13 @@ import {
   parseRetryAfter,
 } from "./status-map";
 import { TOKEN_KEYS, requestToken, requestedScopes } from "./oauth";
+import {
+  EMPTY_SHA256,
+  presignUrl as presignSigV4,
+  sha256Hex,
+  signRequest,
+  type SigV4Key,
+} from "./sigv4";
 import { connectorConfigState } from "./status";
 import { remoteHooks } from "./remote-hooks";
 import type {
@@ -423,11 +430,28 @@ export abstract class HttpConnector implements BaseConnector {
     // real I/O here and throws its own classified ConnectorError — catching it
     // alongside fetch would relabel "your client secret is wrong" as a network
     // blip, and network blips are retryable.
-    const headers = await this.buildHeaders(init.headers);
+    let headers = await this.buildHeaders(init.headers);
+    let target = url;
+
+    // SigV4 signs the request itself — method, path, query, headers and a hash
+    // of the body — so it happens here, per attempt: a retry carries a fresh
+    // date and signature. The request goes out in exactly the canonical form
+    // that was signed. Outside the try for the same reason as buildHeaders: a
+    // body it can't hash is a programming fault, not a network blip.
+    if (this.auth.strategy === "awsSigV4") {
+      const signed = signRequest(this.sigV4Key(), {
+        method: ctx.verb,
+        url,
+        headers,
+        payloadHash: this.payloadHash(init.body, headers),
+      });
+      headers = signed.headers;
+      target = signed.url;
+    }
 
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await fetch(target, {
         ...init,
         method: ctx.verb,
         headers,
@@ -734,6 +758,12 @@ export abstract class HttpConnector implements BaseConnector {
   protected async authHeaders(): Promise<Record<string, string>> {
     const { strategy, in: where = "bearer", name, prefix } = this.auth;
 
+    // A sign-in connector the platform initialized for one sign-in
+    // (src/lib/auth/providers.ts): `signInIdentity()` reads the provider's
+    // API as the person who just signed in, with that sign-in's own token.
+    const signInToken = this.manifest?.signIn ? this.credentials[TOKEN_KEYS.access] : undefined;
+    if (signInToken) return { authorization: `Bearer ${signInToken}` };
+
     if (
       strategy === "oauth2_client_credentials" ||
       strategy === "oauth2_authorization_code"
@@ -760,7 +790,80 @@ export abstract class HttpConnector implements BaseConnector {
       };
     }
 
+    // awsSigV4 needs the whole request, so it signs per attempt in attempt(),
+    // not here.
     return {};
+  }
+
+  // ── AWS Signature Version 4 ───────────────────────────────────────────────
+
+  /**
+   * The signing key material. A `region` credential wins over `auth.region`,
+   * so an admin can choose one, as a `baseUrl` credential wins over
+   * `http.baseUrl`. The schema guarantees `service` and a region.
+   */
+  private sigV4Key(): SigV4Key {
+    const [idKey, secretKey] = this.auth.credentialKeys ?? ["accessKeyId", "secretAccessKey"];
+    return {
+      accessKeyId: this.credentials[idKey] ?? "",
+      secretAccessKey: this.credentials[secretKey] ?? "",
+      region: this.credentials.region || this.auth.region || "us-east-1",
+      service: this.auth.service ?? "s3",
+    };
+  }
+
+  /**
+   * SHA-256 of the body, which SigV4 signs. A method may opt out for a body
+   * it can't hash up front by setting `x-amz-content-sha256: UNSIGNED-PAYLOAD`
+   * itself. A stream or form can't be hashed before it's sent, so it's refused.
+   */
+  private payloadHash(body: RequestInit["body"], headers: Headers): string {
+    const declared = headers.get("x-amz-content-sha256");
+    if (declared) return declared;
+    if (body == null) return EMPTY_SHA256;
+    if (typeof body === "string") return sha256Hex(body);
+    if (body instanceof ArrayBuffer) return sha256Hex(new Uint8Array(body));
+    if (ArrayBuffer.isView(body)) {
+      return sha256Hex(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+    }
+    throw new Error(
+      `connector "${this.name}" signs requests with awsSigV4, which hashes the body: send a string or bytes, not a stream, Blob or form.`,
+    );
+  }
+
+  /**
+   * A presigned URL for one request on this connector's API: whoever holds it
+   * can make that request until it expires (1 second to 7 days), with no
+   * credentials. For a file too large to pass through the platform, or one a
+   * browser should fetch directly. awsSigV4 connectors only.
+   *
+   * It is a bearer capability: a public method returning one is declared in
+   * `telemetry` like any other, and one that grants a write (a presigned PUT
+   * or DELETE) is declared `mutates`.
+   */
+  protected presignUrl(
+    path: string,
+    opts: {
+      method?: "GET" | "HEAD" | "PUT" | "DELETE";
+      expiresInSeconds: number;
+      query?: RequestOptions["query"];
+    },
+  ): string {
+    if (this.auth.strategy !== "awsSigV4") {
+      throw new Error(`connector "${this.name}": presignUrl() needs auth.strategy "awsSigV4".`);
+    }
+    if (!this.configured) {
+      throw new ConnectorError({
+        category: "unconfigured",
+        connectorName: this.name,
+        subject: this.subject,
+      });
+    }
+    return presignSigV4(this.sigV4Key(), {
+      method: opts.method ?? "GET",
+      url: this.resolveUrl(path, opts.query),
+      expiresIn: opts.expiresInSeconds,
+    });
   }
 
   /** Credential key holding the API key. First declared key, else "apiKey". */

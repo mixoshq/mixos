@@ -251,7 +251,6 @@ describe("capability approvals", { skip }, () => {
   });
 
   test("unused write access expires at 90 days, and not before, or while it is used", async () => {
-    await sql`insert into public.platform_settings (key, value) values (${p.connectorWritableKey(KEYED)}, now()::text)`;
     const approvedAgo = async (days: number) =>
       sql`update public.app_capability_approvals set approved_at = now() - ${days} * interval '1 day'
           where app_slug = ${LOCAL} and kind = 'connector-write'`;

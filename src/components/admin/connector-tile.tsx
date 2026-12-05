@@ -14,7 +14,7 @@ import type { ConnectorConfigState } from "@/lib/connectors/status";
 import type { ConnectorWithStatus } from "./connector-registry-list";
 import { CARD_SHELL } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { TileFooter } from "./provenance";
+import { RemoveAction, TileFooter } from "./provenance";
 
 /**
  * One connector in the registry grid.
@@ -59,20 +59,33 @@ export default function ConnectorTile({
   onConfigure,
   onDisable,
   onEnable,
+  onReset,
+  onRemove,
   switching,
 }: {
   connector: ConnectorWithStatus;
-  /** Opens the Configure dialog, whose footer also offers Remove. */
+  /** Opens the Configure dialog, whose footer also offers Remove. Enabled only. */
   onConfigure: () => void;
   /** Opens Disable's confirmation; nothing changes until it is confirmed. */
   onDisable: () => void;
   onEnable: () => void;
+  /** Opens Reset's confirmation. Disabled and configured only. */
+  onReset: () => void;
+  /** Opens the Remove dialog. On the tile only while disabled, with no dialog to carry it. */
+  onRemove: () => void;
   /** A Disable or Enable is in flight somewhere in the grid. */
   switching: boolean;
 }) {
   const { state } = connector;
   const disabled = connector.disabledAt !== null;
   const reach = describeReach(connector.reach);
+  /*
+    A setup to forget: it reads as set up (the pill isn't "Not configured")
+    and something is stored. A connector asking for no credentials reads as
+    Configured with nothing stored, and Reset would have nothing to do.
+  */
+  const resettable =
+    disabled && state !== "unconfigured" && connector.verification.configuredAt !== null;
 
   return (
     <div
@@ -81,7 +94,7 @@ export default function ConnectorTile({
         "flex h-full flex-col p-5 transition-colors",
         // No tint while disabled: nothing may call it until it is enabled, so
         // what its setup still needs is not the thing to act on first. The
-        // Disabled pill below says why.
+        // footer's Enable, in the primary style, is what says it is off.
         !disabled && TILE_TONE[state],
       )}
     >
@@ -138,30 +151,48 @@ export default function ConnectorTile({
         </span>
       </div>
 
-      {/* The app tile's Inactive pill, for the same kind of fact: an admin
-          switched this off, and the corner pill still says how it is set up.
-          The release step switches it off too when a different connector has
-          taken the name, and the second pill says so: Enable then asks for
-          the name. */}
-      {(disabled || connector.replacement) && (
+      {/* No Disabled pill: Enable in the footer already says it is off, and
+          the corner pill still says how it is set up. The release step
+          switches it off too when a different connector has taken the name,
+          and this pill says so: Enable then asks for the name. */}
+      {connector.replacement && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {disabled && <StatusPill tone="warning">Disabled</StatusPill>}
-          {connector.replacement && (
-            <StatusPill tone="warning">Replaces a different extension</StatusPill>
-          )}
+          <StatusPill tone="warning">Replaces a different extension</StatusPill>
         </div>
       )}
 
-      {/* Who it reaches, at a glance: the Details tab's Reach section has
-          each app. Nothing when no app declares it. */}
+      {/* Who it reaches, at a glance: the dialog's Apps tab has each app.
+          Nothing when no app declares it. */}
       {reach && <p className="mt-3 text-xs text-muted-foreground">{reach}</p>}
 
       {/* mt-auto pins the actions and the provenance band to the bottom, so
           tiles of differing height still line their buttons up across the
           row. The path is in the Configure dialog's footer, as the app's is in
-          its Details dialog. */}
-      <div className="mt-auto flex items-center justify-end gap-3 pt-4">
+          its Details dialog.
+
+          Disabled, there is no Configure and so no dialog: Delete, which the
+          dialog's footer carries, starts the row as it does on a theme tile,
+          and Reset sits beside Enable. */}
+      <div
+        className={cn(
+          "mt-auto flex items-center gap-3 pt-4",
+          disabled ? "justify-between" : "justify-end",
+        )}
+      >
+        {disabled && <RemoveAction name={connector.displayName} onClick={onRemove} />}
         <div className="flex shrink-0 items-center gap-2">
+          {/* Red text, not a filled button: it is the destructive one of the
+              two, and it asks before it deletes anything. */}
+          {resettable && (
+            <button
+              type="button"
+              onClick={onReset}
+              aria-label={`Reset ${connector.displayName}`}
+              className="rounded-sm px-2 text-sm font-medium text-destructive hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+            >
+              Reset
+            </button>
+          )}
           {/* The app tile's Activate and Deactivate, in the same weights:
               Enable is the primary action while the connector is off, and
               Disable is the quiet one, since it stops every app that uses
@@ -175,13 +206,15 @@ export default function ConnectorTile({
           >
             {disabled ? "Enable" : "Disable"}
           </Button>
-          <Button
-            variant={disabled || state === "ready" ? "secondary" : "primary"}
-            size="sm"
-            onClick={onConfigure}
-          >
-            Configure
-          </Button>
+          {!disabled && (
+            <Button
+              variant={state === "ready" ? "secondary" : "primary"}
+              size="sm"
+              onClick={onConfigure}
+            >
+              Configure
+            </Button>
+          )}
         </div>
       </div>
 

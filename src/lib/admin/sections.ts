@@ -13,6 +13,7 @@ import {
   Plug,
   Search,
   Settings,
+  SlidersHorizontal,
   UserCog,
   Users,
   type LucideIcon,
@@ -42,6 +43,7 @@ export const ADMIN_SECTIONS: NavSection[] = [
   { label: "Themes", href: "/admin/themes", icon: Palette },
   { label: "Scheduled Jobs", href: "/admin/scheduled-jobs", icon: Clock },
   { label: "Analytics", href: "/admin/analytics", icon: BarChart3 },
+  { label: "Configuration", href: "/admin/configuration", icon: SlidersHorizontal },
 ];
 
 /**

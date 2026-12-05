@@ -198,6 +198,9 @@
               "text",
               "password"
             ]
+          },
+          "optional": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -273,7 +276,8 @@
             "apiKey",
             "basic",
             "oauth2_client_credentials",
-            "oauth2_authorization_code"
+            "oauth2_authorization_code",
+            "awsSigV4"
           ]
         },
         "in": {
@@ -312,6 +316,14 @@
         "authorizeUrl": {
           "type": "string",
           "format": "uri"
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
         },
         "scopes": {
           "type": "array",
@@ -524,6 +536,51 @@
         "algorithm",
         "signatureHeader",
         "secretKey"
+      ],
+      "additionalProperties": false
+    },
+    "signIn": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "oidc",
+            "oauth2"
+          ]
+        },
+        "issuer": {
+          "type": "string",
+          "format": "uri"
+        },
+        "authorizeUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "tokenUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "scopes": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "label",
+        "protocol",
+        "scopes"
       ],
       "additionalProperties": false
     }

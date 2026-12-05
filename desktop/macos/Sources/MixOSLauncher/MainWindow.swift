@@ -155,7 +155,7 @@ struct CheckoutDetail: View {
 
       HStack {
         Button {
-          store.start(checkout)
+          if store.isRunning(checkout) { store.restart(checkout) } else { store.start(checkout) }
         } label: {
           Label(store.isRunning(checkout) ? "Restart" : "Start", systemImage: "play.fill")
         }

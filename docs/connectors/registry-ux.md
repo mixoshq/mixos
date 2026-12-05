@@ -26,7 +26,7 @@ consecutive builds is how an author gives up.
 | `icon` | Otherwise the grid is a wall of identical plug glyphs |
 | `setup.title` | Names the provider-side step: "Create a Google Cloud OAuth app" |
 | `setup.steps[]` | What the admin does in someone else's console |
-| `auth.scopesUrl` | The page the Scopes tab's permission list is read from — see [Scopes](scopes.md). Not needed by a connector that authenticates with nothing (`auth.strategy` `none`): a public API has no permissions to list |
+| `auth.scopesUrl` | The page the scope catalogue is read from — see [Scopes](scopes.md) — linked at the foot of the Methods tab for an admin whose method reads **Scope refused**. Not needed by a connector that authenticates with nothing (`auth.strategy` `none`): a public API has no permissions to list |
 
 An `oauth2_authorization_code` connector additionally must set
 `showRedirectUri` on **exactly one** step. It is the only value in the whole
@@ -40,45 +40,46 @@ be guessed and the provider rejects the flow without it.
 
 Read this before anything else, because it is smaller than it looks.
 
-**The dialog is identical for every connector.** Five tabs, in this order,
+**The dialog is identical for every connector.** Four tabs, in this order,
 always. An author does not design them, choose them, reorder them or add to
 them — the platform renders the same shell for Gmail and for a connector written
 next year.
 
 | Tab | Built from | You write |
 | --- | --- | --- |
-| **Details** | the credential row (configured, last verified), the admin switch, Allow changes, other apps' manifests and switches, the last 30 days of `telemetry_events` | *nothing structural* |
-| **Configure** | the platform's save / authorize / verify steps, plus your provider-side steps | **`setup`** |
-| **Methods** | `telemetry`: each method, its operation and description, whether it changes data, and the scopes it needs with the grant's verdict on each | **`telemetry[].scopes`** |
-| **Scopes** | `auth.scopes`, checked against the grant, citing `auth.scopesUrl` | **`auth.scopesUrl`** |
-| **Usage Logs** | `telemetry_events` — the last 100 recorded calls | *nothing* |
+| **Configuration** | the platform's save / authorize / verify steps, plus your provider-side steps; once they are done, a summary of what they produced | **`setup`** |
+| **Apps** | other apps' manifests and switches, the last 30 days of `telemetry_events`, each app's own credentials and limits | *nothing structural* |
+| **Methods** | `telemetry`: each method, its operation and description, whether it changes data, its latest call from `telemetry_events`, and **Scope refused** where the grant lacks a scope it needs; citing `auth.scopesUrl` | **`telemetry[].scopes`**, **`auth.scopesUrl`** |
+| **Usage Logs** | `telemetry_events`: the last 100 recorded calls, filtered by app, user and method | *nothing* |
 
 So there are exactly **three authored surfaces**:
 
 1. **`setup`** — the provider-side steps of the Configure wizard: what an admin
    does in someone else's console before they have anything to paste in.
-2. **`auth.scopesUrl`** — which page the permissions list is read from.
+2. **`auth.scopesUrl`** — which page the scope catalogue is read from, and
+   where the Methods tab sends an admin to read what a scope allows.
 3. **`telemetry[].scopes`** — which of the scopes you request each method needs,
    read from the provider's reference for that operation. Where it says "one
    of" several, name the one you request. The build holds each to `auth.scopes`,
    and warns about a read that needs a scope requested only with `"write"`,
-   which fails on an install that is read-only. A method without it reads
-   "scopes not declared" on the Methods tab.
+   which fails on an install that is read-only. A method without it is never
+   marked **Scope refused** on the Methods tab.
 
 Plus `icon` and `description`, which are content rather than design.
 
-Everything else on all five tabs is derived from data the platform already
+Everything else on all four tabs is derived from data the platform already
 holds. **Usage Logs takes no authoring at all** — declare your methods in
 `telemetry` (which invariant 16 requires anyway) and the log populates itself.
-**Details takes none either**: its Reach section comes from other apps'
-manifests, their switches and the recorded calls, status from the credential
-row. **Scopes** lists `auth.scopes`,
-which `scripts/check-scopes.ts` writes from your `auth.scopesUrl`. Where the
+**Apps takes none either**: its Reach section comes from other apps'
+manifests, their switches and the recorded calls. The scope catalogue,
+`auth.scopes`, is no tab of its own: `scripts/check-scopes.ts` writes it from
+your `auth.scopesUrl`, each grant is checked against it, and a method needing
+a scope the grant lacks reads **Scope refused** on the Methods tab. Where the
 provider grants one scope as part of another, add `includes` to the broader
 entry by hand (see [Scopes](scopes.md#a-scope-that-includes-others)), or a
 grant that names only the broader one reports the narrower one refused.
 
-If you find yourself wanting to change the shape of Details or Usage Logs for
+If you find yourself wanting to change the shape of Apps or Usage Logs for
 one connector, that is a platform change and a `docs/plans/` plan — not
 something to work around in a manifest.
 
@@ -88,15 +89,29 @@ The status pill lives in the **tab band**, not in a panel: status belongs to the
 connection rather than to any one view of it, so it stays put while the tabs
 change beneath it. The header carries the icon, the display name and the
 `description`; the footer carries provenance — last updated, and the author.
+The dialog opens on **Configuration**. The **Apps** and **Methods** tabs say how
+many they list ("1 App", "23 Methods"), so an admin sees what a change reaches
+before opening either. Once setup is done, **Re-configure**, below the
+Configuration summary, walks the wizard again from its first step.
 
-Tabs are **never filtered or disabled**: all five render for every connector,
-and one with nothing to show says why in words — a public API's Scopes tab, a
-log no app has written to yet. A disabled tab poses a question ("why can't I
+Only an enabled connector has the dialog. A disabled connector's tile offers
+**Enable** in place of **Configure**, **Delete** (the dialog footer's Remove),
+and, while it holds a setup, a red **Reset**, which asks first and then forgets
+its shared setup: the saved credentials, the deployment's grant, when it was
+last verified and the grant's scope snapshot. Each person's own connection and
+an app's own credentials stay. Enabling it again starts the wizard from the
+first step. A link back to a disabled connector, such as the OAuth return,
+lands on the grid.
+
+Tabs are **never filtered or disabled**: all four (Configuration, Apps, Methods and
+Usage Logs) render for every connector, and one with nothing to show says why
+in words — a connector that declares no methods, a log no app has written to
+yet. A disabled tab poses a question ("why can't I
 click that?") the tab bar has no room to answer.
 
 ### The Reach section
 
-The Details tab's **Reach** section answers two questions an admin asks before
+The Apps tab's **Reach** section answers two questions an admin asks before
 changing a connector, and one they ask during an incident: which apps does
 this affect, and what could each one do with it? For every app that declares
 the connector, required or optional:
@@ -131,7 +146,8 @@ manifest and Allow changes give the app, and a row with limits carries a
 The tile carries the summary: "Used by 3 active apps · 1 can change data".
 
 The section shows what MixOS allows, not what the provider does: that is the
-credential's scopes, on the Methods and Scopes tabs. It is shown before the
+credential's scopes, and a method the provider refused one for reads **Scope
+refused** on the Methods tab. It is shown before the
 credentials are saved too, since saving them is what hands the connector to
 these apps.
 
@@ -148,6 +164,57 @@ the platform refused (a method the connector doesn't declare, a write the app
 may not make, a disabled connector, a route over its budget) never reached the
 connector, and is counted apart, as refused, since detection records it too
 (§26 of the security architecture).
+
+### The Methods tab
+
+Every method the connector declares, with its provider operation, a **Changes
+data** pill on a write, and two answers an admin looks for when a call goes
+wrong.
+
+**Last used** says what the method's latest call did, whoever made it, across
+every app and every person:
+
+| | Badge |
+| --- | --- |
+| No call recorded | grey, **No calls in 90 days** (this install's `MIXOS_CONNECTOR_TELEMETRY_DAYS`), or **No recorded calls** where every call is kept, never "not used": an install that once kept fewer days has lost its older calls |
+| It worked | green, how long ago and the app that made it, the exact time on hover |
+| It failed | red, the failure in words — **Rate limited**, **Permission denied**, **Credentials rejected** — and what to do about it on hover |
+| MixOS refused it | red, **Blocked by MixOS:** and why — this app's limits leave it out, the app didn't ask to change data, budget used up, connector disabled |
+
+The latest call wins. A method that worked yesterday and failed an hour ago
+reads as failed; on a user-scoped connector one person's broken grant turns it
+red for everyone. Success means the method settled without throwing: no HTTP
+status is recorded, since one method can make several requests, and no error
+message, since the instrumentation sees the method's name and nothing else
+(see [Telemetry](telemetry.md)). A refusal is worded apart from a failure
+because the provider never saw the call, and what unblocks it is MixOS's to
+change.
+
+Like the Reach section's calls, the badges stream in after the page, from one
+query for every connector through an index of their own, and a table that
+can't be read reads **Call history unavailable**, never "not used". Usage Logs
+words its rows the same way.
+
+**Scope refused** marks a method that needs a scope the provider didn't grant
+([Scopes](scopes.md#which-methods-a-scope-decides)): the one warning that comes
+before a call fails. On a user-scoped connector the grant is the viewing
+admin's own, and its tooltip says so: someone else's may hold the scope.
+Below the list, or in its place when the connector declares no methods, sit
+the link to the provider's scope documentation (`auth.scopesUrl`) and, for an
+API-key or HTTP Basic connector, a note that what the credential may do was
+decided in the provider's console.
+
+### The Usage Logs tab
+
+It opens on the connector's latest 100 calls: when, which app, which user,
+which method, and the result, worded as the Methods tab's badges word it.
+Three dropdowns narrow them, by **App**, **User** and **Method**, each offering
+every value among the calls kept (`MIXOS_CONNECTOR_TELEMETRY_DAYS`), plus
+**No app** or **System (no user)** when some calls had none: a scheduled job,
+a webhook, an account since deleted. A filter asks the server, which searches
+every call kept rather than the 100 already shown, so an older call is found;
+the heading then says how many matched. A name two users share carries each
+one's email.
 
 ---
 
@@ -167,9 +234,12 @@ re-copy a redirect URI or replace a leaked secret.
 
 This is the distinction the whole wizard turns on:
 
-- A step the platform **can check** carries its own action — *Save credentials*,
-  *Connect*, *Verify connection* — and advances by **succeeding**. It has no
-  Next, because completing it *is* advancing.
+- A step the platform **can check** carries its own action — *Connect*,
+  *Verify connection* — and advances by **succeeding**. It has no Next,
+  because completing it *is* advancing. The credentials step's action is
+  itself labelled **Next**: it saves what was typed and moves on, and with
+  nothing typed on a set already saved it only moves on. It never has a
+  second button beside it.
 - A step the platform **cannot check** carries a plain **Next**. Only the
   provider-side step is in this category: nothing here can tell whether you
   enabled an API in someone else's console.

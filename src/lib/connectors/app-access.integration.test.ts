@@ -50,7 +50,6 @@ async function loadPlatform() {
     ...(await import("./config")),
     ...(await import("./app-access")),
     ...(await import("./write-policy")),
-    ...(await import("./writable-admin")),
     ...(await import("@/lib/apps/context")),
     platformSql: (await import("@/lib/db/client")).sql,
   };
@@ -135,7 +134,6 @@ describe("an admin's limits on an app's connector", { skip }, () => {
     `;
     actor = { id: user.id, email: user.email };
     await p.saveConnectorConfig(KEYED, { apiKey: "k" }, actor.id);
-    await p.setConnectorChanges(KEYED, true, actor);
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

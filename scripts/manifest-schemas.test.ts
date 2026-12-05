@@ -137,6 +137,41 @@ function connectorProblems(manifest: Record<string, unknown>): string {
   return parsed.success ? "" : formatZodError(parsed.error);
 }
 
+test("a credential field may be optional, unless the connector can't work without it", () => {
+  const apiKey = { key: "apiKey", label: "API Key", type: "password" };
+  const host = { key: "baseUrl", label: "API host", type: "text", optional: true };
+  const auth = { strategy: "apiKey", credentialKeys: ["apiKey"] };
+  assert.equal(connectorProblems(connector({ auth, credentialFields: [apiKey, host] })), "");
+
+  // A key the strategy authenticates with.
+  assert.match(
+    connectorProblems(connector({ auth, credentialFields: [{ ...apiKey, optional: true }, host] })),
+    /credential "apiKey" is optional, but the connector can't work without it: it is one of auth\.credentialKeys/,
+  );
+  // Authorization code's client, named or by default.
+  const oauth = connectorProblems(
+    connector({
+      auth: { strategy: "oauth2_authorization_code" },
+      credentialFields: [
+        { key: "clientId", label: "Client ID", type: "text", optional: true },
+        { key: "clientSecret", label: "Client secret", type: "password" },
+      ],
+    }),
+  );
+  assert.match(oauth, /credential "clientId" is optional, .* the OAuth client \(clientId and clientSecret/);
+  // A webhook's signing secret.
+  assert.match(
+    connectorProblems(
+      connector({
+        auth,
+        credentialFields: [apiKey, { key: "signingSecret", label: "Signing secret", type: "password", optional: true }],
+        webhook: { secretKey: "signingSecret", algorithm: "hmac-sha256", signatureHeader: "X-Signature" },
+      }),
+    ),
+    /credential "signingSecret" is optional, .* the webhook's signing secret/,
+  );
+});
+
 test("a connector declares its version", () => {
   assert.equal(connectorProblems(connector()), "");
   const unversioned: Record<string, unknown> = connector();
@@ -394,4 +429,59 @@ test("every search object names its icon, as a Lucide name", () => {
   for (const icon of ["MessageCircle", "message_circle", "", "notes icon"]) {
     assert.match(problems({ search: [object(icon)] }), /search\.0\.icon: icon must be a Lucide name/, icon);
   }
+});
+
+test("an awsSigV4 connector names its two keys, its service and a region", () => {
+  const fields = [
+    { key: "baseUrl", label: "S3 API endpoint", type: "text" },
+    { key: "accessKeyId", label: "Access Key ID", type: "text" },
+    { key: "secretAccessKey", label: "Secret Access Key", type: "password" },
+  ];
+  const sigv4 = (auth: Record<string, unknown>, credentialFields: unknown[] = fields) =>
+    connector({
+      credentialFields,
+      auth: {
+        strategy: "awsSigV4",
+        credentialKeys: ["accessKeyId", "secretAccessKey"],
+        scopesUrl: "https://developers.cloudflare.com/r2/api/tokens/",
+        ...auth,
+      },
+    });
+
+  assert.equal(connectorProblems(sigv4({ service: "s3", region: "auto" })), "");
+  assert.match(connectorProblems(sigv4({ region: "auto" })), /requires auth\.service/);
+  assert.match(
+    connectorProblems(sigv4({ service: "s3", region: "auto", credentialKeys: ["accessKeyId"] })),
+    /exactly two credentialKeys/,
+  );
+  // No region in the manifest: the admin must be asked for one.
+  assert.match(connectorProblems(sigv4({ service: "s3" })), /awsSigV4 needs a region/);
+  assert.equal(
+    connectorProblems(sigv4({ service: "s3" }, [...fields, { key: "region", label: "Region", type: "text" }])),
+    "",
+  );
+  // Signing settings belong to the signing strategy only.
+  assert.match(
+    connectorProblems(
+      connector({
+        credentialFields: [{ key: "apiKey", label: "API key", type: "password" }],
+        auth: { strategy: "apiKey", credentialKeys: ["apiKey"], scopesUrl: "https://x.example.com/s", region: "auto" },
+      }),
+    ),
+    /belong to auth\.strategy "awsSigV4"/,
+  );
+  // With no auth.region, the region field signs every request: it can't be optional.
+  assert.match(
+    connectorProblems(
+      sigv4({ service: "s3" }, [...fields, { key: "region", label: "Region", type: "text", optional: true }]),
+    ),
+    /credential "region" is optional, .* the region every request is signed for, since auth\.region isn't set/,
+  );
+  // With one, the field only overrides it, and may stay blank.
+  assert.equal(
+    connectorProblems(
+      sigv4({ service: "s3", region: "auto" }, [...fields, { key: "region", label: "Region", type: "text", optional: true }]),
+    ),
+    "",
+  );
 });

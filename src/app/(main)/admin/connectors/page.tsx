@@ -19,12 +19,13 @@ import {
   recordConnectorVerified,
   saveConnectorConfig,
 } from "@/lib/connectors/config";
-import { registryConfigState } from "@/lib/connectors/status";
+import { registryConfigState, savedFieldKeys } from "@/lib/connectors/status";
 import { getUserTokens } from "@/lib/connectors/user-config";
 import { getConnectorLog, grantedScopes } from "@/lib/connectors/access";
+import { readConnectorLog, readConnectorLogFacets } from "@/lib/connectors/log-actions";
 import { getScopeStatus } from "@/lib/connectors/scope-status";
 import { getConnectorDependents } from "@/lib/connectors/dependents";
-import { getObservedConnectorCalls } from "@/lib/connectors/observed";
+import { getLastMethodCalls, getObservedConnectorCalls } from "@/lib/connectors/observed";
 import { connectorReach, type AppNarrowing, type OwnCredentialStatus } from "@/lib/connectors/reach";
 import { listConnectorNarrowings, setAppNarrowing } from "@/lib/connectors/app-access";
 import { listAppCredentials } from "@/lib/connectors/app-config";
@@ -35,10 +36,10 @@ import {
 } from "@/lib/connectors/app-config-admin";
 import { getConnectorsNotInBuild } from "@/lib/connectors/not-in-build";
 import { getDisabledConnectors, getReplacedConnectors } from "@/lib/connectors/switch";
-import { setConnectorEnabled } from "@/lib/connectors/switch-admin";
+import { resetConnector, setConnectorEnabled } from "@/lib/connectors/switch-admin";
 import { getWritableConnectors } from "@/lib/connectors/writable";
-import { setConnectorChanges } from "@/lib/connectors/writable-admin";
 import { TOKEN_KEYS, redirectUriFor } from "@/lib/connectors/oauth";
+import { signInRedirectUriFor } from "@/lib/auth/redirect";
 import { runConnectorTest } from "@/lib/connectors/test-connection";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
 import ConnectorRegistryList from "@/components/admin/connector-registry-list";
@@ -48,7 +49,7 @@ import ProposedPullRequests from "@/components/admin/github/proposed-pull-reques
 import { proposalTarget } from "@/lib/github/propose";
 import RegistryNotices from "@/components/admin/registry-notices";
 import { connectorIsolation } from "@/lib/runners/remote-connector";
-import { connectorTelemetryProblem } from "@/lib/apps/telemetry-retention";
+import { connectorTelemetryProblem, connectorTelemetryRetention } from "@/lib/apps/telemetry-retention";
 import { recordAdminAction, redactedKeys } from "@/lib/apps/admin-audit";
 
 /**
@@ -140,7 +141,7 @@ export default async function ConnectorsAdminPage({
   const replaced = await getReplacedConnectors(
     connectorRegistry.map((c) => c.name),
   );
-  // Which connectors an admin has allowed to change data: one read for the grid.
+  // Which connectors may change data: every one (lib/connectors/writable.ts).
   const writable = await getWritableConnectors(
     connectorRegistry.map((c) => c.name),
   );
@@ -153,6 +154,11 @@ export default async function ConnectorsAdminPage({
   // the calls until it arrives. It resolves null, never rejects, when the
   // table can't be read.
   const observed = getObservedConnectorCalls(connectorRegistry.map((c) => c.name));
+  // Each declared method's latest call, for the Methods tab's Last used
+  // badges. Streamed the same way, and null the same way.
+  const lastCalls = getLastMethodCalls(
+    connectorRegistry.map((c) => ({ name: c.name, methods: c.telemetry.map((m) => m.method) })),
+  );
   // Connectors this database keeps credentials or connections for that this
   // build doesn't carry, each with Delete data.
   const notInBuild = await getConnectorsNotInBuild(
@@ -168,6 +174,9 @@ export default async function ConnectorsAdminPage({
       // while the runtime refused every call.
       const credentials = await getDecryptedConfig(c.name);
       const state = registryConfigState(c, credentials);
+      // Which fields hold a value, by key, so the form says "Already saved"
+      // only on those. Never the values.
+      const savedCredentialKeys = savedFieldKeys(c.credentialFields, credentials);
       // The grant this page reports on. A user-scoped connector's tenant row
       // never holds one — each person's is their own — so the grant an admin
       // can connect, test with and inspect here is their own.
@@ -215,6 +224,7 @@ export default async function ConnectorsAdminPage({
           ownCredentials = (await listAppCredentials(c.name)).map((o) => ({
             appSlug: o.appSlug,
             state: o.credentials === null ? "unreadable" : registryConfigState(c, o.credentials),
+            savedKeys: savedFieldKeys(c.credentialFields, o.credentials),
             configuredAt: o.configuredAt,
             configuredBy: o.configuredBy,
             verifiedAt: o.verifiedAt,
@@ -226,9 +236,19 @@ export default async function ConnectorsAdminPage({
       }
 
       if (c.auth?.strategy !== "oauth2_authorization_code") {
+        let signInRedirectUri: string | null = null;
+        if (c.signIn) {
+          try {
+            signInRedirectUri = signInRedirectUriFor(c.name);
+          } catch {
+            // No configured origin: the dialog says to set NEXTAUTH_URL.
+          }
+        }
         return {
+          signInRedirectUri,
           ...c,
           state,
+          savedCredentialKeys,
           verification,
           access,
           scopeStatus,
@@ -257,6 +277,7 @@ export default async function ConnectorsAdminPage({
       return {
         ...c,
         state,
+        savedCredentialKeys,
         verification,
         access,
         scopeStatus,
@@ -431,25 +452,16 @@ export default async function ConnectorsAdminPage({
   }
 
   /**
-   * Allow changes, or make the connector read-only again. Takes effect on the
-   * next request: the app context reads it per request. Allowing changes on
-   * an OAuth connector asks for its write scopes from the next Connect on;
-   * the grant it holds now keeps the scopes it was given until then.
+   * Reset a disabled connector: forget its saved credentials, the
+   * deployment's grant and its verification (lib/connectors/switch-admin.ts,
+   * which refuses one that is enabled and audits it).
    */
-  async function changesConnector(
-    connectorName: string,
-    allowed: boolean,
-  ): Promise<void> {
+  async function resetConnectorSetup(connectorName: string): Promise<void> {
     "use server";
     const session = await requireReadOnlySession();
     const admin = await requireAdmin(session);
-    await setConnectorChanges(connectorName, allowed, {
-      id: admin.id,
-      email: admin.email,
-    });
-    // Apps' readiness depends on it, as well as this page.
+    await resetConnector(connectorName, { id: admin.id, email: admin.email });
     revalidatePath("/admin/connectors");
-    revalidatePath("/admin/apps");
   }
 
   return (
@@ -530,8 +542,10 @@ export default async function ConnectorsAdminPage({
         configureAction={configureConnector}
         testAction={testConnector}
         switchAction={switchConnector}
-        changesAction={changesConnector}
+        resetAction={resetConnectorSetup}
         observed={observed}
+        lastCalls={lastCalls}
+        callRetentionDays={connectorTelemetryRetention().days}
         appCredentialActions={{
           configure: configureAppConnector,
           test: testAppConnector,
@@ -539,6 +553,7 @@ export default async function ConnectorsAdminPage({
         }}
         initialApp={openApp}
         setAppLimits={setAppLimits}
+        logActions={{ read: readConnectorLog, facets: readConnectorLogFacets }}
       />
       <ConnectorsNotInBuild connectors={notInBuild} />
     </div>

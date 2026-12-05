@@ -30,6 +30,7 @@ import type {
   ConnectorSetupGuide,
   ConnectorTelemetryDefinition,
   ConnectorWebhookPolicy,
+  ConnectorSignInPolicy,
 } from "../src/lib/connectors/types";
 import {
   RawAppManifestSchema,
@@ -1954,13 +1955,14 @@ interface ConnectorManifestOut {
   userScoped?: boolean;
   description: string;
   setup?: ConnectorSetupGuide;
-  credentialFields: { key: string; label: string; type: string }[];
+  credentialFields: { key: string; label: string; type: string; optional?: boolean }[];
   authors: AppAuthor[];
   lastUpdated: number | null;
   telemetry: ConnectorTelemetryDefinition[];
   auth?: ConnectorAuthPolicy;
   http?: ConnectorHttpPolicy;
   webhook?: ConnectorWebhookPolicy;
+  signIn?: ConnectorSignInPolicy;
 }
 
 /** Smallest edge a connector icon may have, and it must be square. */
@@ -2108,6 +2110,7 @@ function readConnector(connectorDir: string, name: string): ConnectorManifestOut
     ...(raw.webhook
       ? { webhook: raw.webhook as ConnectorWebhookPolicy }
       : {}),
+    ...(raw.signIn ? { signIn: raw.signIn as ConnectorSignInPolicy } : {}),
   };
 }
 

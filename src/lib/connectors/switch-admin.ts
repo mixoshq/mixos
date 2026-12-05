@@ -5,12 +5,13 @@
 import { connectorRegistry } from "@/generated/connector-registry";
 import { recordAdminAction, type AdminActor } from "@/lib/apps/admin-audit";
 import { identityDetails } from "@/lib/repository/identity";
+import { clearConnectorConfig } from "./config";
 import { getConnectorDependents } from "./dependents";
-import { getReplacedConnectors, setConnectorDisabled } from "./switch";
+import { getReplacedConnectors, isConnectorDisabled, setConnectorDisabled } from "./switch";
 
 /**
  * Admin > Connectors' Disable and Enable: flip the switch (./switch.ts) and
- * record who did it.
+ * record who did it. Reset, offered only while it is off, is at the bottom.
  *
  * Not a server action. The caller has already been through `requireAdmin()`
  * and passes that admin in as `actor`; exported from a "use server" file, this
@@ -56,5 +57,38 @@ export async function setConnectorEnabled(
       optionalFor: dependents.optional,
       ...(replacement ? { replaced: identityDetails(replacement.previous) } : {}),
     },
+  });
+}
+
+/**
+ * Admin > Connectors' Reset, on a disabled connector's tile: forget its shared
+ * setup (`clearConnectorConfig`), so enabling it again starts the Configure
+ * wizard from the first step.
+ *
+ * Refused while the connector is enabled. A connector apps can call is set up
+ * again through Configure, which replaces a credential without ever leaving
+ * the deployment holding none; Reset exists for one nothing calls. The switch
+ * is read here, on the server, not taken from the page that offered the button.
+ *
+ * Audited as `connector.reset`, with whether there was a setup to forget.
+ */
+export async function resetConnector(
+  connectorName: string,
+  actor: AdminActor,
+): Promise<void> {
+  if (!connectorRegistry.some((c) => c.name === connectorName)) {
+    throw new Error("Connector not found in registry");
+  }
+  if (!(await isConnectorDisabled(connectorName))) {
+    throw new Error(`${connectorName} is enabled. Disable it before resetting it.`);
+  }
+
+  const cleared = await clearConnectorConfig(connectorName);
+
+  await recordAdminAction(actor, {
+    action: "connector.reset",
+    targetType: "connector",
+    targetId: connectorName,
+    details: { cleared },
   });
 }

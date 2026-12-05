@@ -83,6 +83,57 @@ export interface ConnectorManifest {
   http?: ConnectorHttpPolicy;
   /** Inbound webhook verification. Implemented in a later phase. */
   webhook?: ConnectorWebhookPolicy;
+  /**
+   * The connector signs people in to MixOS ("Continue with GitHub"). Offered
+   * once an admin turns it on at Admin > Configuration. See
+   * docs/connectors/sign-in.md and src/lib/auth/providers.ts.
+   */
+  signIn?: ConnectorSignInPolicy;
+}
+
+/**
+ * How a sign-in connector signs people in. Auth.js runs the round trip with
+ * the connector's `clientId` and `clientSecret` credentials.
+ */
+export interface ConnectorSignInPolicy {
+  /** The provider's name on the button: "Continue with <label>". */
+  label: string;
+  /**
+   * `oidc`: the person is the verified ID token's `sub`, with its `email`,
+   * `email_verified` and `name`. `oauth2`: the connector's `signInIdentity()`
+   * says who they are.
+   */
+  protocol: "oidc" | "oauth2";
+  /** oidc: the issuer, whose discovery document names every endpoint. */
+  issuer?: string;
+  /** oauth2: the authorization endpoint. */
+  authorizeUrl?: string;
+  /** oauth2: the token endpoint. */
+  tokenUrl?: string;
+  /** What sign-in asks the person to share. */
+  scopes: string[];
+}
+
+/** Who a sign-in connector says the person is. */
+export interface SignInIdentity {
+  /**
+   * The provider's stable id for the account, never an email or a username
+   * someone can change: GitHub's numeric user id, an OIDC `sub`.
+   */
+  subject: string;
+  email: string | null;
+  /** True only when the provider says it checked this email belongs to them. */
+  emailVerified: boolean;
+  name: string | null;
+}
+
+/**
+ * A connector that declares `signIn` with `protocol: "oauth2"`. The platform
+ * initializes it with the connector's credentials plus the sign-in's access
+ * token under `accessToken`, calls this once, and drops the instance.
+ */
+export interface SignInCapableConnector extends BaseConnector {
+  signInIdentity(): Promise<SignInIdentity>;
 }
 
 // ── Declarative policy ──────────────────────────────────────────────────────
@@ -92,7 +143,9 @@ export type ConnectorAuthStrategy =
   | "apiKey"
   | "basic"
   | "oauth2_client_credentials"
-  | "oauth2_authorization_code";
+  | "oauth2_authorization_code"
+  /** AWS Signature Version 4: every request signed with an access key and secret (S3 and S3-compatible stores). */
+  | "awsSigV4";
 
 /** How a scope's own description classifies it. Derived, never hand-written. */
 export type ConnectorScopeAccess = "read" | "write" | "read-write";
@@ -143,6 +196,17 @@ export interface ConnectorAuthPolicy {
   tokenAuth?: "basic" | "post";
   /** oauth2_authorization_code: authorization endpoint. */
   authorizeUrl?: string;
+  /**
+   * awsSigV4: the signing service, such as "s3". Required for that strategy.
+   */
+  service?: string;
+  /**
+   * awsSigV4: the signing region, such as "us-east-1", or "auto" for
+   * Cloudflare R2. A `region` credential, when the connector has one, wins, so
+   * an admin can choose it — as a `baseUrl` credential wins over
+   * `http.baseUrl`.
+   */
+  region?: string;
   /**
    * oauth2_*: every scope this API documents, each flagged with whether this
    * connector asks for it. Only the `requested` ones are sent at authorization
@@ -333,8 +397,16 @@ export interface ConnectorAuthor {
 
 export interface CredentialField {
   key: string;
+  /** What the admin sees. MixOS adds "(optional)" to an optional field's. */
   label: string;
   type: "text" | "password";
+  /**
+   * The connector works without it: a regional or sandbox host, say. The form
+   * never requires it and labels it optional. A key the connector reads to
+   * authenticate (`auth.credentialKeys`) or to verify a webhook can't be
+   * optional; the build refuses it (scripts/manifest-schemas.ts).
+   */
+  optional?: boolean;
 }
 
 export interface BaseConnector {

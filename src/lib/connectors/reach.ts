@@ -26,7 +26,7 @@ import type { ConnectorManifest } from "./types";
  *
  * Read from the manifests, the activity switch and Allow changes, so it is what
  * MixOS allows, not what the provider does: the credential's own scopes bound
- * that, on the Methods and Scopes tabs. MCP tools and search handlers are
+ * that, as "Scope refused" on the Methods tab says. MCP tools and search handlers are
  * read-only whatever this says (src/lib/apps/read-only.ts).
  *
  * Pure and safe on the client. The callers pass the registries in.
@@ -53,6 +53,32 @@ export interface ObservedCall {
 export type ObservedCalls = Record<string, ObservedCall[]>;
 
 /**
+ * The latest recorded call to one declared method, whoever made it and however
+ * it went (./observed.ts), for the Last used badge on the Methods tab.
+ */
+export interface LastMethodCall {
+  /** The app that made it; null when none was recorded. */
+  appSlug: string | null;
+  /** Its name in this build; null for an app the build doesn't carry. */
+  appName: string | null;
+  /**
+   * How it settled: `refused` when the platform stopped it before the
+   * connector ran it. Null when the caller couldn't tell.
+   */
+  outcome: "ok" | "error" | "refused" | null;
+  /** A failure's ConnectorError category, or why the platform refused it. */
+  category: string | null;
+  /** Epoch millis. */
+  at: number;
+}
+
+/**
+ * Per connector name, per declared method, its latest call. A method with no
+ * recorded call has no entry; every name asked for has a map.
+ */
+export type LastMethodCalls = Record<string, Record<string, LastMethodCall>>;
+
+/**
  * One app's own credentials for a tenant connector (./app-config.ts), as the
  * admin page shows them: never the values, only how far they are set up.
  */
@@ -64,6 +90,8 @@ export interface OwnCredentialStatus {
    * then has the connector unconfigured.
    */
   state: "ready" | "needs-authorization" | "unconfigured" | "unreadable";
+  /** Which of its credential fields hold a value, by key; none when unreadable. Never the values. */
+  savedKeys: string[];
   /** When they were last saved, and by whom. */
   configuredAt: number | null;
   configuredBy: string | null;
@@ -98,6 +126,8 @@ export type AppWriteReach =
 export interface AppReach {
   slug: string;
   name: string;
+  /** Its Lucide icon name, from its manifest. */
+  icon: string;
   /**
    * Whether an admin has the app switched on. Null when that couldn't be read,
    * and counted as running: the section never shows less reach than there is.
@@ -133,6 +163,7 @@ export interface ConnectorReach {
 export interface ReachApp {
   slug: string;
   name: string;
+  icon: string;
   connectorRequirements: readonly Pick<ConnectorRequirement, "name" | "optional" | "access">[];
 }
 
@@ -175,6 +206,7 @@ export function connectorReach(opts: {
     apps.push({
       slug: app.slug,
       name: app.name,
+      icon: app.icon,
       active: isActive,
       optional: need.optional,
       reads: reads.filter(allowed),

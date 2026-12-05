@@ -17,11 +17,11 @@
 export const SWITCH_KEY_PREFIX = "connector.disabled.";
 
 /**
- * `connector.writable.<name>`: an admin allowed this connector to change data.
- * Its value is when. No row means read-only, which is how every connector
- * starts. The release step deletes it when a different connector takes the
- * name, as it turns the switch off: an allowance given to one connector is not
- * the next one's.
+ * `connector.writable.<name>`: the old Allow changes, when an admin had to let
+ * a connector change data. Nothing reads it any more — every connector may
+ * (./writable.ts) — but rows written before then remain, so it is still
+ * deleted with a connector's other keys, and when a different connector takes
+ * the name.
  */
 export const WRITABLE_KEY_PREFIX = "connector.writable.";
 
@@ -44,7 +44,7 @@ export function connectorSwitchKey(connectorName: string): string {
   return `${SWITCH_KEY_PREFIX}${connectorName}`;
 }
 
-/** The key that says an admin allowed this connector to change data. */
+/** The old Allow changes key for this connector, for deleting it. */
 export function connectorWritableKey(connectorName: string): string {
   return `${WRITABLE_KEY_PREFIX}${connectorName}`;
 }

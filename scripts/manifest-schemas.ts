@@ -578,8 +578,8 @@ const connectorTelemetryEventSchema = z.strictObject({
    * method takes "one of" several, this names the one this connector asks for
    * and relies on.
    *
-   * What joins the Scopes tab to the methods: an admin sees which calls a
-   * refused scope breaks, and which scope a failing call was missing. Optional,
+   * What joins the grant to the methods: the Methods tab marks each call a
+   * refused scope breaks "Scope refused", and names the scope. Optional,
    * and not part of the contract an app is built against, so declaring it
    * needs no new version (src/lib/connectors/requirements.ts).
    */
@@ -1229,6 +1229,7 @@ const connectorAuthSchema = z
       "basic",
       "oauth2_client_credentials",
       "oauth2_authorization_code",
+      "awsSigV4",
     ]),
     in: z.enum(["header", "query", "bearer"]).optional(),
     name: z.string().min(1).optional(),
@@ -1237,6 +1238,16 @@ const connectorAuthSchema = z
     tokenUrl: z.url().optional(),
     tokenAuth: z.enum(["basic", "post"]).optional(),
     authorizeUrl: z.url().optional(),
+    /** awsSigV4: the signing service ("s3"). */
+    service: z
+      .string()
+      .regex(/^[a-z0-9-]+$/, "a lowercase AWS service name, such as s3")
+      .optional(),
+    /** awsSigV4: the signing region ("us-east-1", or "auto" for R2). A `region` credential wins. */
+    region: z
+      .string()
+      .regex(/^[a-z0-9-]+$/, "a lowercase region name, such as us-east-1 or auto")
+      .optional(),
     /**
      * Every scope this API documents, each flagged with whether this connector
      * asks for it. Written by the dev-time scopes refresh
@@ -1336,6 +1347,29 @@ const connectorAuthSchema = z
         path: ["authorizeUrl"],
       });
     }
+    if (a.strategy === "awsSigV4") {
+      if ((a.credentialKeys?.length ?? 0) !== 2) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "awsSigV4 requires exactly two credentialKeys: [accessKeyIdKey, secretAccessKeyKey]",
+          path: ["credentialKeys"],
+        });
+      }
+      if (!a.service) {
+        ctx.addIssue({
+          code: "custom",
+          message: 'awsSigV4 requires auth.service, the service requests are signed for (e.g. "s3")',
+          path: ["service"],
+        });
+      }
+    } else if (a.service || a.region) {
+      ctx.addIssue({
+        code: "custom",
+        message: `auth.service and auth.region belong to auth.strategy "awsSigV4", not "${a.strategy}"`,
+        path: [a.service ? "service" : "region"],
+      });
+    }
 
     // A scope another includes is one the catalogue documents: a name that
     // isn't there is a typo, and the verdict could never mark it held. Whether
@@ -1415,6 +1449,75 @@ const connectorHttpSchema = z.strictObject({
   pagination: connectorPaginationSchema.optional(),
 });
 
+/**
+ * The connector signs people in to MixOS: "Continue with <label>" on the
+ * sign-in page, once an admin turns it on at Admin > Configuration. See
+ * docs/connectors/sign-in.md.
+ *
+ * Identity only. Auth.js runs the round trip (state, PKCE, and for OIDC the
+ * nonce and the ID token's signature and claims) with the client id and
+ * secret an admin saved in `credentialFields`; the provider's tokens are
+ * dropped once the person is known. A connector that also reads data is a
+ * second connector, with its own grant and its own consent.
+ */
+const httpsUrlSchema = z
+  .url()
+  .refine((v) => v.startsWith("https://"), "must be an https:// URL");
+
+const OIDC_SIGN_IN_SCOPES = new Set(["openid", "email", "profile"]);
+
+export const connectorSignInSchema = z
+  .strictObject({
+    /** The provider's name on the button: "Continue with GitHub". Plain text. */
+    label: z.string().min(1).max(40),
+    /**
+     * `oidc`: the profile is the verified ID token (`sub`, `email`,
+     * `email_verified`, `name`). `oauth2`: the connector's `signInIdentity()`
+     * reads it from the provider's API with the sign-in's access token.
+     */
+    protocol: z.enum(["oidc", "oauth2"]),
+    /** oidc: the issuer; its discovery document gives every endpoint. */
+    issuer: httpsUrlSchema.optional(),
+    /** oauth2: the authorization endpoint. */
+    authorizeUrl: httpsUrlSchema.optional(),
+    /** oauth2: the token endpoint. */
+    tokenUrl: httpsUrlSchema.optional(),
+    /** What sign-in asks for. For oidc, `openid` and at most `email` and `profile`. */
+    scopes: z.array(z.string().min(1).max(200)).min(1).max(20),
+  })
+  .superRefine((s, ctx) => {
+    if (s.protocol === "oidc") {
+      if (!s.issuer) ctx.addIssue({ code: "custom", message: 'oidc needs "issuer"', path: ["issuer"] });
+      if (s.authorizeUrl || s.tokenUrl) {
+        ctx.addIssue({
+          code: "custom",
+          message: "oidc reads its endpoints from the issuer's discovery document; remove authorizeUrl and tokenUrl",
+          path: ["protocol"],
+        });
+      }
+      if (!s.scopes.includes("openid")) {
+        ctx.addIssue({ code: "custom", message: 'oidc scopes must include "openid"', path: ["scopes"] });
+      }
+      const extra = s.scopes.filter((scope) => !OIDC_SIGN_IN_SCOPES.has(scope));
+      if (extra.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `signing in needs only openid, email and profile; ${extra.join(", ")} would ask people for more ` +
+            "than who they are. Data access belongs to a separate connector.",
+          path: ["scopes"],
+        });
+      }
+    } else {
+      if (!s.authorizeUrl) ctx.addIssue({ code: "custom", message: 'oauth2 needs "authorizeUrl"', path: ["authorizeUrl"] });
+      if (!s.tokenUrl) ctx.addIssue({ code: "custom", message: 'oauth2 needs "tokenUrl"', path: ["tokenUrl"] });
+      if (s.issuer) ctx.addIssue({ code: "custom", message: '"issuer" is for oidc', path: ["issuer"] });
+    }
+  });
+
+/** The credential keys a sign-in connector's client id and secret are saved under. */
+export const SIGN_IN_CREDENTIAL_KEYS = ["clientId", "clientSecret"] as const;
+
 const connectorWebhookSchema = z.strictObject({
   algorithm: z.enum(["hmac-sha256", "hmac-sha1"]),
   signatureHeader: z.string().min(1),
@@ -1427,6 +1530,12 @@ const credentialFieldSchema = z.strictObject({
   key: z.string().min(1),
   label: z.string().min(1),
   type: z.enum(["text", "password"]),
+  /**
+   * The connector works without it. The form neither requires it nor marks
+   * it, and MixOS adds "(optional)" to its label. Refused on a key the
+   * connector can't work without (the manifest's own check, below).
+   */
+  optional: z.boolean().optional(),
 });
 
 /**
@@ -1691,6 +1800,7 @@ export const RawConnectorManifestSchema = z
     auth: connectorAuthSchema.optional(),
     http: connectorHttpSchema.optional(),
     webhook: connectorWebhookSchema.optional(),
+    signIn: connectorSignInSchema.optional(),
   })
   .superRefine((m, ctx) => {
     // Per-user credentials only mean something for a flow where each person can
@@ -1715,16 +1825,18 @@ export const RawConnectorManifestSchema = z
       (s) => s.showRedirectUri,
     );
     const isThreeLegged = m.auth?.strategy === "oauth2_authorization_code";
-    if (redirectSteps.length > 0 && !isThreeLegged) {
+    // A sign-in connector has a redirect URI too: Auth.js's callback for it.
+    const hasRedirect = isThreeLegged || m.signIn !== undefined;
+    if (redirectSteps.length > 0 && !hasRedirect) {
       ctx.addIssue({
         code: "custom",
         message:
           "showRedirectUri is only meaningful for auth.strategy " +
-          `"oauth2_authorization_code"; this connector uses "${m.auth?.strategy ?? "none"}".`,
+          `"oauth2_authorization_code" or a connector that declares "signIn"; this connector uses "${m.auth?.strategy ?? "none"}".`,
         path: ["setup", "steps"],
       });
     }
-    if (isThreeLegged && m.setup && redirectSteps.length !== 1) {
+    if (hasRedirect && m.setup && redirectSteps.length !== 1) {
       ctx.addIssue({
         code: "custom",
         message:
@@ -1732,6 +1844,47 @@ export const RawConnectorManifestSchema = z
           "A three-legged connector cannot be configured without registering the redirect URI upstream.",
         path: ["setup", "steps"],
       });
+    }
+
+    // Signing in is the connector's whole job: it reads no data, so it
+    // authenticates as nothing (the sign-in's own tokens are the platform's,
+    // and are dropped once the person is known), and its client id and secret
+    // are fields an admin fills in under the names the platform reads.
+    if (m.signIn) {
+      if ((m.auth?.strategy ?? "none") !== "none") {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `a connector that declares "signIn" signs people in and reads no data, so auth.strategy must be "none" ` +
+            `(this one is "${m.auth?.strategy}"). Put data access in a connector of its own.`,
+          path: ["signIn"],
+        });
+      }
+      if (m.userScoped || m.webhook) {
+        ctx.addIssue({
+          code: "custom",
+          message: `a connector that declares "signIn" can't also be userScoped or take webhooks.`,
+          path: ["signIn"],
+        });
+      }
+      const keys = new Set((m.credentialFields ?? []).map((f) => f.key));
+      const missing = SIGN_IN_CREDENTIAL_KEYS.filter((k) => !keys.has(k));
+      if (missing.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `a connector that declares "signIn" needs credentialFields named ${SIGN_IN_CREDENTIAL_KEYS.join(" and ")}, ` +
+            `which the platform hands Auth.js. Missing: ${missing.join(", ")}.`,
+          path: ["credentialFields"],
+        });
+      }
+      if ((m.telemetry ?? []).some((t) => t.mutates)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `a connector that declares "signIn" changes nothing upstream; remove "mutates".`,
+          path: ["telemetry"],
+        });
+      }
     }
 
     // A connector that declares no credential fields asks for nothing, and the
@@ -1849,7 +2002,66 @@ export const RawConnectorManifestSchema = z
         });
       }
     }
+
+    // A signature names its region. With none in the manifest, the admin has
+    // to be asked for one, or every request would be signed for a region the
+    // connector never chose.
+    if (m.auth?.strategy === "awsSigV4" && !m.auth.region && !declared.has("region")) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          'awsSigV4 needs a region: set auth.region (e.g. "us-east-1", or "auto" for R2), ' +
+          'or declare a "region" credential field for the admin to fill in.',
+        path: ["auth", "region"],
+      });
+    }
+
+    // A field the connector can't work without can't be optional: readiness
+    // requires the auth keys (src/lib/connectors/status.ts), the webhook route
+    // its secret, and Auth.js a sign-in connector's client. "Optional" there is
+    // a promise the form would make and the connector break.
+    const needed = new Set<string>([
+      ...(m.auth?.strategy === "oauth2_authorization_code"
+        ? (m.auth.credentialKeys ?? ["clientId", "clientSecret"])
+        : (m.auth?.credentialKeys ?? [])),
+      ...(m.webhook ? [m.webhook.secretKey] : []),
+      ...(m.signIn ? SIGN_IN_CREDENTIAL_KEYS : []),
+      // awsSigV4 with no auth.region signs with the admin's region field.
+      ...(m.auth?.strategy === "awsSigV4" && !m.auth.region ? ["region"] : []),
+    ]);
+    (m.credentialFields ?? []).forEach((f, i) => {
+      if (f.optional && needed.has(f.key)) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            `credential "${f.key}" is optional, but the connector can't work without it: it is ` +
+            `${describeNeed(m, f.key)}. Drop "optional", or stop requiring the key.`,
+          path: ["credentialFields", i, "optional"],
+        });
+      }
+    });
   });
+
+/** Why a connector needs one credential key, for the refusal above. */
+function describeNeed(
+  m: {
+    auth?: { strategy?: string; credentialKeys?: string[]; region?: string };
+    webhook?: { secretKey: string };
+    signIn?: unknown;
+  },
+  key: string,
+): string {
+  if (m.webhook?.secretKey === key) return "the webhook's signing secret (webhook.secretKey)";
+  if (m.auth?.strategy === "awsSigV4" && key === "region" && !m.auth.credentialKeys?.includes(key)) {
+    return "the region every request is signed for, since auth.region isn't set";
+  }
+  if (m.signIn && (SIGN_IN_CREDENTIAL_KEYS as readonly string[]).includes(key)) {
+    return "the client a sign-in connector signs people in with";
+  }
+  return m.auth?.credentialKeys?.includes(key)
+    ? `one of auth.credentialKeys, which readiness requires`
+    : `the OAuth client (clientId and clientSecret, the default auth.credentialKeys)`;
+}
 
 // ── themes ───────────────────────────────────────────────────────────────────
 

@@ -57,6 +57,11 @@ public struct CommandResult: Sendable {
   public let status: Int32
   public let output: String
   public var succeeded: Bool { status == 0 }
+
+  public init(status: Int32, output: String) {
+    self.status = status
+    self.output = output
+  }
 }
 
 /// Runs commands the way the person's terminal would: their PATH, argument

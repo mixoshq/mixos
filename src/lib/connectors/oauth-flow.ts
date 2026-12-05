@@ -61,8 +61,11 @@ function appTarget(name: string, appSlug: string) {
 /**
  * Begin the consent round trip for one connector. With `appSlug`, for that
  * app's own grant (./app-config.ts), which an admin starts from the Reach
- * section: its client id is the app's own, and it asks for the write scopes
- * only when changes are allowed *and* the app's entry asks for them.
+ * section: its client id is the app's own, and it asks for the scopes the
+ * shared grant asks for, write scopes included, whether or not the app's entry
+ * asks to change data. What keeps a reading app from writing through it is the
+ * facade it is handed (src/lib/apps/connector-reach.ts), as with the shared
+ * grant.
  */
 export async function startConnectorOAuth(
   name: string,
@@ -87,10 +90,9 @@ export async function startConnectorOAuth(
     const clientId = own?.[idKey];
     if (!clientId) return { ok: false, outcome: "missing-client" };
 
-    const asks = target.app.connectorRequirements.some((r) => r.name === name && r.access === "write");
     let writes = false;
     try {
-      writes = asks && (await isConnectorWritable(name));
+      writes = await isConnectorWritable(name);
     } catch (err) {
       console.error(`[connector-oauth] ${name}: could not read whether changes are allowed:`, err);
     }

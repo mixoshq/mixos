@@ -327,7 +327,11 @@ export function declaredValues(kind: PendingKind, manifest: Record<string, unkno
       declaration("Hosts it reaches", [hostOf(http.baseUrl), hostOf(auth.tokenUrl), hostOf(auth.authorizeUrl)]),
       declaration(
         "Credentials an admin enters",
-        records(manifest.credentialFields).map((f) => field(f, "key")),
+        // An optional one says so: the connector works without it.
+        records(manifest.credentialFields).map((f) => {
+          const key = field(f, "key");
+          return key !== null && f.optional === true ? `${key} (optional)` : key;
+        }),
       ),
       declaration("Each person's own account", [manifest.userScoped === true ? "Yes: each person signs in with their own" : null]),
       declaration("Webhooks", [manifest.webhook ? "Receives signed webhooks" : null]),

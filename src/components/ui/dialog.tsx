@@ -34,19 +34,22 @@ import { CARD_SURFACE } from "@/components/ui/card";
 
 /**
  * Panel widths. `md` suits a form or a message; `lg` a table or a diff; `xl` a
- * record browser — several tabs of multi-column reference content, where `lg`
- * would reflow a four-column grid into a column of stubs.
+ * connector's record (a setup wizard, its apps, its methods and its calls);
+ * `2xl` an app's record, whose tabs carry the widest reference content:
+ * multi-column grids, and a rail beside a table, which `lg` would reflow into a
+ * column of stubs.
  *
- * `xl` is 5xl rather than 6xl: two columns of facts and a rail-plus-table both
- * fit comfortably at 1024px, and the step beyond that stopped reading as a
- * dialog on a laptop — it filled the screen edge to edge, which loses the sense
- * of a panel over a page that a modal depends on.
+ * The two record sizes are 1.3 times what they replaced (`lg` for a connector,
+ * 64rem for an app), so a record reads with room to spare. Neither goes edge to
+ * edge on a laptop: `w-full` with the scrim's padding keeps a margin of page
+ * around the panel, which is what makes it read as a panel over a page.
  */
 const WIDTHS = {
   sm: "max-w-md",
   md: "max-w-xl",
   lg: "max-w-3xl",
-  xl: "max-w-5xl",
+  xl: "max-w-[62.5rem]",
+  "2xl": "max-w-[83rem]",
 } as const;
 
 /**
@@ -61,7 +64,8 @@ const FIXED_HEIGHTS: Record<keyof typeof WIDTHS, string> = {
   sm: "h-[38rem]",
   md: "h-[38rem]",
   lg: "h-[38rem]",
-  xl: "h-[46rem]",
+  xl: "h-[49.5rem]",
+  "2xl": "h-[60rem]",
 };
 
 export function Dialog({
@@ -69,6 +73,7 @@ export function Dialog({
   onClose,
   title,
   icon,
+  titleAside,
   subtitle,
   tabs,
   fixedHeight = false,
@@ -87,6 +92,12 @@ export function Dialog({
    * happens the moment a title is allowed to be arbitrary nodes.
    */
   icon?: ReactNode;
+  /**
+   * Rendered right after the title, on its line — a badge saying what kind of
+   * thing this is. Outside the heading, for the reason `icon` gives: it is not
+   * part of the dialog's accessible name.
+   */
+  titleAside?: ReactNode;
   /**
    * A line under the title, in the header bar. Becomes the dialog's
    * `aria-describedby`, which is what a screen reader reads after the title —
@@ -237,9 +248,18 @@ export function Dialog({
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-lg font-semibold text-foreground">
-              {title}
-            </h2>
+            {titleAside != null ? (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h2 id={titleId} className="text-lg font-semibold text-foreground">
+                  {title}
+                </h2>
+                {titleAside}
+              </div>
+            ) : (
+              <h2 id={titleId} className="text-lg font-semibold text-foreground">
+                {title}
+              </h2>
+            )}
             {subtitle != null && (
               <p
                 id={subtitleId}
