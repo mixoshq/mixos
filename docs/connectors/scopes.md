@@ -186,7 +186,7 @@ answer would report one user's refusal as everybody's.
 
 The registry shows one of the three: a Refused scope marks every method that
 needs it **Scope refused** ([below](#which-methods-a-scope-decides)), and the
-Configure tab's summary marks each scope the connector requests on its Access
+Configuration tab's summary marks each scope the connector requests on its Access
 row. The rest of the catalogue isn't listed: a scope this connector never asks
 for is nothing for an admin to act on.
 

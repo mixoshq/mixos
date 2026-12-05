@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grantedScopes } from "./access";
+import { grantedScopes, parseLogFilter } from "./access";
 import { splitScopes } from "./oauth";
 import { classifyGrant } from "./scope-status";
 
@@ -37,4 +37,32 @@ test("the snapshot taken at the token exchange marks a comma-separated grant Gra
     classifyGrant(scopes, splitScopes("repo,gist")).map((r) => r.status),
     ["granted", "granted"],
   );
+});
+
+test("a Usage Logs filter from a client: each key checked, null meaning none", () => {
+  const id = "0b7a0c4e-3f1d-4c2a-9e8b-1d2c3b4a5f60";
+  assert.deepEqual(parseLogFilter({}), {});
+  assert.deepEqual(parseLogFilter({ app: "pipeline", user: id, method: "listDeals" }), {
+    app: "pipeline",
+    user: id,
+    method: "listDeals",
+  });
+  // No app, no user: the calls with none.
+  assert.deepEqual(parseLogFilter({ app: null, user: null }), { app: null, user: null });
+  // Left out, or sent as undefined: every call.
+  assert.deepEqual(parseLogFilter({ app: undefined }), {});
+
+  for (const bad of [
+    null,
+    "pipeline",
+    [],
+    { user: "not-a-uuid" },
+    { method: null },
+    { app: "" },
+    { app: 3 },
+    { method: "x".repeat(201) },
+    { app: "pipeline", where: "1=1" },
+  ]) {
+    assert.equal(parseLogFilter(bad), null, JSON.stringify(bad));
+  }
 });
