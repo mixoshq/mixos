@@ -383,7 +383,9 @@ function catalogName(value: unknown, s: Scope, what: string, allowed: readonly s
   }
 }
 
-const DEF_ELEM_FIELDS = new Set(["defnamespace", "defname", "arg", "defaction", "location"]);
+// `arg_location`, from libpg-query 18.3, is where the value starts: a position,
+// like `location`, and no SQL. Any other field still makes the list unreadable.
+const DEF_ELEM_FIELDS = new Set(["defnamespace", "defname", "arg", "defaction", "location", "arg_location"]);
 
 /** Each DefElem in `list`, or a refusal for anything else in it. */
 function defElems(list: unknown, s: Scope): [Json, Scope][] {
