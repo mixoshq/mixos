@@ -10,6 +10,16 @@ The newest section is shown automatically after you `git pull` (via the
 just pulled.
 
 
+## 2026-12-06
+
+- **Release notes are written when a change is deployed, one per pull request.**
+  Building an app, connector or theme no longer adds a note: `/mixos deploy`
+  writes them when it opens the pull request, one line per pull request in
+  each `release-notes.json` it reaches (MixOS's own at the root, or an
+  extension's), summing up what it changes for the people who use it.
+  Deploying again before it merges rewrites that line instead of adding
+  another. See [Release notes](docs/apps/architecture.md#release-notes-release-notesjson).
+
 ## 2026-11-28
 
 - **Registry apps run in processes of their own.** On the Docker image, all of a

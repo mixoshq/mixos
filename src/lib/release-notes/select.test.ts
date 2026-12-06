@@ -16,10 +16,12 @@ import {
   inWorkspace,
   isRecent,
   newestFirst,
+  unseenIds,
   windowStart,
+  withAllSeen,
   type Workspace,
 } from "./select";
-import type { ReleaseNote } from "./types";
+import type { RecentReleaseNoteGroup, ReleaseNote } from "./types";
 
 /** Late in the day in UTC, so a test that ignored UTC would land on the wrong day. */
 const TODAY = new Date("2026-10-25T23:30:00Z");
@@ -124,4 +126,19 @@ test("grouped by day for the page, newest first", () => {
     days.map((d) => `${d.date}: ${d.notes.map((n) => `${n.kind}:${n.slug}`).join(", ")}`),
     ["2026-10-25: core:mixos, app:wall-e", "2026-09-10: app:careers, theme:mixos"],
   );
+});
+
+test("Mark all as read: every note the menu bar lists not yet seen, then all of them seen", () => {
+  const view = (id: string, seen: boolean) => ({ id, date: "2026-10-25", version: null, note: id, seen });
+  const groups: RecentReleaseNoteGroup[] = [
+    { kind: "core", slug: "mixos", name: "MixOS", icon: { lucide: "sparkles" }, href: null, notes: [view("a", false), view("b", true)] },
+    { kind: "app", slug: "wall-e", name: "Wall·E", icon: { lucide: "bot" }, href: null, notes: [view("c", true)] },
+    { kind: "theme", slug: "dark", name: "Dark", icon: { lucide: "palette" }, href: null, notes: [view("d", false)] },
+  ];
+  assert.deepEqual(unseenIds(groups), ["a", "d"]);
+  const after = withAllSeen(groups);
+  assert.deepEqual(unseenIds(after), []);
+  assert.deepEqual(after.flatMap((g) => g.notes.map((n) => n.id)), ["a", "b", "c", "d"], "nothing dropped or reordered");
+  assert.equal(after[1], groups[1], "a group already all seen is the same object");
+  assert.equal(groups[0].notes[0].seen, false, "the groups it was given are left as they were");
 });

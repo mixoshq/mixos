@@ -2,6 +2,10 @@
   "$schema": "https://mixos.org/schemas/release-notes/v1.json",
   "notes": [
     {
+      "date": "2026-12-06",
+      "note": "What's new has Mark all as read at the top while any note is new: one click clears every dot."
+    },
+    {
       "date": "2026-11-28",
       "note": "An app's Reach is now a tab in its details: what needs attention first, then its labels, connectors and hosts at a glance."
     },

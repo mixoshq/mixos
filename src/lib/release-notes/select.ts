@@ -15,6 +15,7 @@
 import {
   RECENT_RELEASE_NOTE_DAYS,
   RELEASE_NOTE_KINDS,
+  type RecentReleaseNoteGroup,
   type ReleaseNote,
   type ReleaseNoteKind,
 } from "./types";
@@ -131,4 +132,21 @@ export function groupByDay<N extends Dated>(notes: readonly N[]): DayNotes<N>[] 
     else days.push({ date: note.date, notes: [note] });
   }
   return days;
+}
+
+/** The ids of the menu bar's notes not yet seen, in the order they are listed. */
+export function unseenIds(groups: readonly RecentReleaseNoteGroup[]): string[] {
+  return groups.flatMap((group) => group.notes.filter((note) => !note.seen).map((note) => note.id));
+}
+
+/**
+ * The menu bar's notes with every one seen: Mark all as read. A group with
+ * nothing left unseen is returned as it was, so it doesn't render again.
+ */
+export function withAllSeen(groups: readonly RecentReleaseNoteGroup[]): RecentReleaseNoteGroup[] {
+  return groups.map((group) =>
+    group.notes.every((note) => note.seen)
+      ? group
+      : { ...group, notes: group.notes.map((note) => (note.seen ? note : { ...note, seen: true })) },
+  );
 }

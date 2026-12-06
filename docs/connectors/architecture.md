@@ -331,7 +331,7 @@ rest.
 ## Release notes
 
 `release-notes.json` beside `connector.json` says what each release changed,
-one line at a time, for the admins who configure the connector and the people
+one line per pull request, for the admins who configure the connector and the people
 whose apps use it. MixOS shows the notes from the last 14 days behind the gift
 icon in the menu bar of every install where the connector is on, and App
 Manager's Release Notes page keeps all of them. The file is optional.
@@ -350,9 +350,11 @@ The file is `{ "$schema", "notes" }`, and each note is `{ "date", "version"?, "n
 `YYYY-MM-DD`, no later than tomorrow; the `version` from `connector.json` it
 shipped as; and one line of plain text, 300 characters or fewer. Newest first,
 and no note twice on one day. The build checks the file, and so does a Registry
-install before the connector lands. Write for an admin, not a developer: what
-the connector can now do, and anything they must do, such as allowing changes
-or connecting again for a new scope. The rules are an app's, in full:
+install before the connector lands. `/mixos deploy` writes the note, one per
+pull request, when it opens the pull request. Write for an admin, not a
+developer: what the connector can now do, and anything they must do, such as
+allowing changes or connecting again for a new scope. The rules are an app's,
+in full:
 [Release notes](../apps/architecture.md#release-notes-release-notesjson).
 
 ## Changing data

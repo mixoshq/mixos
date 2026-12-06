@@ -45,7 +45,7 @@ themes/
 ## Release notes
 
 `release-notes.json` beside `theme.json` says what changed in the theme's
-look, one line at a time. While the theme is the install's active one, MixOS
+look, one line per pull request. While the theme is the install's active one, MixOS
 shows its notes from the last 14 days behind the gift icon in the menu bar,
 and App Manager's Release Notes page keeps all of them. The file is optional.
 
@@ -63,8 +63,9 @@ The file is `{ "$schema", "notes" }`, and each note is `{ "date", "version"?, "n
 `YYYY-MM-DD`, no later than tomorrow, an optional release version, and one line
 of plain text, 300 characters or fewer. Newest first, and no note twice on one
 day. The build checks the file, and so does a Registry install before the theme
-lands. Write for the people looking at it: what looks different, not which
-token moved. The rules are an app's, in full:
+lands. `/mixos deploy` writes the note, one per pull request, when it opens
+the pull request. Write for the people looking at it: what looks different,
+not which token moved. The rules are an app's, in full:
 [Release notes](../apps/architecture.md#release-notes-release-notesjson).
 
 ## What a theme controls, and what it cannot

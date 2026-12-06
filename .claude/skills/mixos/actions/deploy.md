@@ -295,17 +295,27 @@ put it in the plan; it joins the commit it describes. Skip for internal-only
 changes (refactors, an app or connector build with no platform-facing
 impact).
 
-**Release notes.** A change that the people using an app, connector or
-theme would notice gets a line in that extension's `release-notes.json`, and
-one they would notice in MixOS itself a line in the `release-notes.json` at the
-root. MixOS shows them in the menu bar for 14 days, to everyone the change
-reaches. If a group makes such a change and its diff adds no line for it, draft
-one for the plan: first in the file, `{ "date": "<today>", "note": "…" }`
-(`"version"` too for a connector, from its `connector.json`), one line of plain
-text of 300 characters or fewer, saying what changed for those people rather
-than which files. It joins the commit it describes. Skip refactors, tests, docs
-and changes nobody using it would see. Never edit a note already in a file: its
-text is what marks it seen, so an edited note shows as new to everyone again.
+**Release notes.** They are written here, when the change is deployed, and
+nowhere else: building adds none. A pull request gets at most one note in each
+`release-notes.json` it reaches: an app's, a connector's or a theme's, beside
+its manifest, and MixOS's own, at the root. Each sums up what the whole pull
+request changes for the people it reaches, drafted from what ships (the pull
+request's title and summary, its commits) rather than from file names, and
+only where they would notice it. Draft it for the plan as the file's first
+note: `{ "date": "<today>", "note": "…" }` (`"version"` too for a connector,
+from its `connector.json`), one line of plain text of 300 characters or
+fewer. Skip refactors, tests, docs and changes nobody using it would see.
+
+- **The branch already adds a note to that file** (case B-open's earlier
+  deploy, or one written while building; `git diff origin/main...HEAD --
+  <file>` and the working tree show it): rewrite that note to cover the whole
+  pull request, rather than adding another. Several become one. Nobody has
+  seen a note before its pull request merges.
+- **Never edit a note already on `main`.** Its text is what marks it seen, so
+  an edited note shows as new to everyone again.
+
+Each note joins the plan's last commit that touches its extension, or, for
+MixOS's own, the last that touches MixOS.
 See [Release notes](docs/apps/architecture.md#release-notes-release-notesjson).
 
 If a branch is to be created (cases A and B-merged), also choose its name:
@@ -335,7 +345,7 @@ Commits:
 
 Manifest: <path> — <field>: "<old>" → "<new>"     (omit if none)
 What's new: <one-line summary of the entry>        (omit if none)
-Release note: <file> — "<the note>"                (one line each; omit if none)
+Release note: <file> — "<the note>"                (one per file, "rewrites this PR's" when it does; omit if none)
 Left out: <path> — <one-line reason>               (omit if none)
 
 Then: push to origin and open a PR against main.
