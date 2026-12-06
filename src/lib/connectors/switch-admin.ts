@@ -62,8 +62,8 @@ export async function setConnectorEnabled(
 
 /**
  * Admin > Connectors' Reset, on a disabled connector's tile: forget its shared
- * setup (`clearConnectorConfig`), so enabling it again starts the Configure
- * wizard from the first step.
+ * setup (`clearConnectorConfig`), so enabling it again starts from the
+ * credential form.
  *
  * Refused while the connector is enabled. A connector apps can call is set up
  * again through Configure, which replaces a credential without ever leaving

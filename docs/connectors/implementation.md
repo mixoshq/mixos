@@ -150,7 +150,7 @@ deliberately never reads them.
 `configured` is a cheap synchronous check that the credential fields are
 non-empty. It cannot tell you a key was pasted with a trailing space or points
 at the wrong environment. `testConnection()` makes one real call and proves it,
-and is what the Registry's **Verify connection** button runs.
+and is what the **Verify** button on the Registry's Configuration tab runs.
 
 Pick the cheapest authenticated endpoint the API has — `/me`, `/account`, a
 one-item list. Let failures throw.

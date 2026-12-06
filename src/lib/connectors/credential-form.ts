@@ -5,8 +5,8 @@
 import type { CredentialField } from "./types";
 
 /**
- * How one credential field reads on an admin form: the Configure wizard's
- * shared credentials, and an app's own (components/admin/app-credentials-panel.tsx).
+ * How one credential field reads on an admin form: the shared credentials on
+ * a connector's Configuration tab, and an app's own (components/admin/app-credentials-panel.tsx).
  *
  * - An optional field (`optional: true` in connector.json) says so in its
  *   label, which MixOS writes so no author has to, and is never required.
