@@ -122,6 +122,13 @@ plain Markdown on GitHub:
   Breaking changes add `!`: `feat(os)!: …`. A release takes its version
   number and its notes from these (see [Releases](README.md#releases)), so
   label them accurately.
+- **Release notes:** one line per pull request in each `release-notes.json` it
+  reaches (MixOS's own at the root, or an app's, connector's or theme's beside
+  its manifest), summing up what it changes for the people who use it, and
+  none for what nobody would notice. Add it when you open the pull request,
+  not commit by commit. Updating the pull request rewrites that line rather
+  than adding another. Once merged, leave it as it is: a note is remembered as
+  seen by its text. See [Release notes](docs/apps/architecture.md#release-notes-release-notesjson).
 - **Before pushing,** run `npm run lint` and `npm run typecheck`. CI runs both.
 - **Manifests** under `apps/`, `connectors/` and `themes/` are validated by the
   pre-commit hook (`.githooks/pre-commit`, enabled by `npm install`). If it

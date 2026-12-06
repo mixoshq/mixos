@@ -65,7 +65,7 @@ Report the measured table to the user before writing the theme. A brand owner wi
 4. Activate at `/admin/themes`, then load: dashboard, an app page, a form, a table, a modal, **the sign-in page while signed out**, and an app's public `/p/<app-slug>` page. There is no light/dark toggle to try: the theme is the whole palette. If you changed a sibling (`<slug>-dark`) too, activate and check each one.
 5. Hard-reload. The active theme is resolved on the server, so the first paint should already be in its colours.
 6. Network tab: no requests to any font or asset host.
-7. **Write the release note.** If the change is one a person would see, add it first in `notes` in `themes/<slug>/release-notes.json`, a `{ "$schema": "https://mixos.org/schemas/release-notes/v1.json", "notes": [...] }` file as the template has it (a new theme starts the list with `First release: …`, describing its look): `{ "date": "<today, YYYY-MM-DD>", "note": "…" }`, one line of plain text, 300 characters or fewer, saying what looks different rather than which token moved. While the theme is active, everyone sees it in the menu bar for 14 days, so put the line in your report. Step 1's generator run checks the file. See [Release notes](docs/themes/architecture.md#release-notes).
+7. **Leave the release note to `/mixos deploy`.** Don't add one to `themes/<slug>/release-notes.json` while building: `/mixos deploy` writes one per pull request when it opens it (`First release: …`, describing its look, for a new theme). In your report, say in one line what looks different, so deploy has it. See [Release notes](docs/themes/architecture.md#release-notes).
 
 Do not claim done on a theme you have not looked at signed out.
 

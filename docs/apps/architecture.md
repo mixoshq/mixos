@@ -50,7 +50,7 @@ One thing to leave out: the listing page already displays the app's name, `tagli
 
 ### Release notes (release-notes.json)
 
-`release-notes.json` beside `app.json` tells the people who use the app what changed, one line at a time. MixOS shows the notes from the last 14 days behind the gift icon in the menu bar, with a dot on each one a person hasn't seen, to everyone who has the app installed. App Manager's Release Notes page keeps all of them. The file is optional: an app without one has no notes.
+`release-notes.json` beside `app.json` tells the people who use the app what changed, one line per pull request. MixOS shows the notes from the last 14 days behind the gift icon in the menu bar, with a dot on each one a person hasn't seen, to everyone who has the app installed. App Manager's Release Notes page keeps all of them. The file is optional: an app without one has no notes.
 
 ```json
 {
@@ -74,10 +74,12 @@ The build checks the file, and so does a Registry install before the app lands: 
 
 Writing one:
 
-- **A note for each change a person using the app would notice:** a new page or widget, a number that now means something else, a setting an admin has to fill in, a connector the app now needs. Not refactors, tests, docs or listing metadata.
+- **Written when the change is deployed, not while it is built.** `/mixos deploy`, which opens the pull request whose merge is the deploy, writes the notes from what the pull request ships. Building an app adds none.
+- **One note per pull request for each app, connector or theme it changes, and one for MixOS itself.** One line that sums up what the whole pull request changed for the people it reaches, in a file only when they would notice it: a new page or widget, a number that now means something else, a setting an admin has to fill in, a connector the app now needs. Not refactors, tests, docs or listing metadata.
+- **A pull request updated before it merges rewrites its note,** so it still sums up the whole of it, rather than adding a second. Nobody has seen it yet.
 - **For that person, not a developer:** what changed for them, in plain words, with no file, route or function names.
 - **The oldest note is the first release,** and says what the app does: `First release: …`.
-- **Fix a typo the same day.** A note is remembered as seen by its text, so an edited note is new again to everyone who had seen it.
+- **Once merged, a note stays as it is,** except to fix a typo the same day. A note is remembered as seen by its text, so an edited note is new again to everyone who had seen it.
 
 ## App Manifest (app.json)
 
