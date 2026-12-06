@@ -4,9 +4,21 @@
 
 "use client";
 
-import { Suspense, use, useState, useTransition, type ReactNode, useMemo } from "react";
+import {
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import Image from "next/image";
 import {
+  BookOpen,
   Check,
   X,
   Copy,
@@ -17,7 +29,9 @@ import {
   PlugZap,
 } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import { CARD_SURFACE } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { Field } from "@/components/ui/field";
 import { StatusPill } from "@/components/ui/status";
 import FolderTabs from "@/components/ui/folder-tabs";
@@ -28,10 +42,12 @@ import { formatRelative } from "@/lib/format-relative";
 import type {
   ConnectorDocLink,
   ConnectorScope,
+  ConnectorSetupGuide,
   ConnectorSetupStep,
   ConnectorTelemetryDefinition,
 } from "@/lib/connectors/types";
 import type { ConnectorConfigState } from "@/lib/connectors/status";
+import type { ConnectorVerification } from "@/lib/connectors/config";
 import type { ConnectorTestOutcome } from "@/lib/connectors/test-connection";
 import { credentialFieldView, credentialNames as credentialNamesOf } from "@/lib/connectors/credential-form";
 import {
@@ -512,7 +528,10 @@ function MethodsPanel({
   );
 }
 
-/** A note the manifest attaches to one step, shown at the control it concerns. */
+/** Ties the Save button, below the fields, to the form it submits. */
+const CREDENTIALS_FORM_ID = "connector-credentials-form";
+
+/** A note the manifest attaches to one of the platform's controls, shown at it. */
 function StepNote({ children }: { children: ReactNode }) {
   return (
     <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
@@ -521,135 +540,332 @@ function StepNote({ children }: { children: ReactNode }) {
   );
 }
 
-/** One line of the Configuration tab's summary: what a setup step produced. */
-function SummaryRow({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * One line of the Configuration tab's summary: what the setup produced, and,
+ * where something here can change it, that control at the row's right end.
+ */
+function SummaryRow({
+  label,
+  children,
+  action,
+}: {
+  label: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:gap-4">
+    <div className={`flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:gap-4 ${action ? "sm:items-center" : ""}`}>
       <dt className="shrink-0 text-muted-foreground sm:w-28">{label}</dt>
-      <dd className="min-w-0 text-foreground">{children}</dd>
+      <dd className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2 text-foreground">
+        <span className="min-w-0">{children}</span>
+        {action}
+      </dd>
     </div>
   );
 }
 
-interface Step {
-  id: string;
-  title: string;
-  done: boolean;
-  /**
-   * This step must be finished before any later step opens.
-   *
-   * True for the steps that take a value or prove something — credentials,
-   * authorization, verification — and false for the one that only tells you
-   * what to do in someone else's console, which has nothing to complete and so
-   * has no business blocking anything.
-   */
-  mustComplete?: boolean;
-  body: ReactNode;
-  /**
-   * The step's primary control, rendered bottom-right of the panel — always the
-   * same corner, whether it is the credentials' Next, "Connect" or "Verify". A
-   * wizard whose button moves per step makes the reader hunt for it four times.
-   *
-   * Omitted by a step with nothing to validate, which gets a plain "Next"
-   * instead: that is the difference between a step the platform can check and
-   * one it cannot.
-   */
-  action?: ReactNode;
-  /**
-   * The action is itself the way forward, so the step never gets the plain
-   * Next beside it, done or not: two buttons saying "go on" in one corner,
-   * one of which saves and one of which doesn't, is a guess for the reader.
-   */
-  actionAdvances?: boolean;
+/**
+ * The provider-side steps: what an admin does in someone else's console
+ * before there is anything to paste in. Each sentence with its link woven in,
+ * its "why" behind a "?", and, under the step that asks for it, this
+ * deployment's redirect URI with a copy button. Then the reference links.
+ * Exported for its test: the panel it sits in renders only once opened.
+ */
+export function SetupSteps({
+  setup,
+  hasRedirect,
+  redirectUri,
+}: {
+  setup: ConnectorSetupGuide;
+  /** The connector registers a redirect URI: an OAuth or sign-in connector. */
+  hasRedirect: boolean;
+  /** Null when this deployment's origin isn't configured. */
+  redirectUri: string | null;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function copyRedirectUri() {
+    if (!redirectUri) return;
+    try {
+      await navigator.clipboard.writeText(redirectUri);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard access can be refused (permissions, insecure origin). The
+      // input is readOnly-and-selectable precisely so this stays recoverable by
+      // hand rather than being a dead end.
+    }
+  }
+
+  return (
+    <>
+      <ol className="space-y-2">
+        {setup.steps.map((step, i) => (
+          <li key={i} className="flex gap-2.5 text-sm">
+            <span
+              aria-hidden
+              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums text-foreground"
+            >
+              {i + 1}
+            </span>
+            <span className="text-foreground">
+              <StepText step={step} />
+              {/*
+                The rationale sits behind the "?" rather than in the sentence.
+                InfoTooltip opens on focus as well as hover, so this is not a
+                mouse-only explanation the way a `title=` would be.
+              */}
+              {step.why && (
+                <>
+                  {" "}
+                  <InfoTooltip tip={step.why} className="align-text-bottom">
+                    <HelpCircle
+                      aria-label={`Why: ${step.text}`}
+                      role="img"
+                      className="h-4 w-4 text-muted-foreground hover:text-foreground"
+                    />
+                  </InfoTooltip>
+                </>
+              )}
+
+              {/*
+                Directly under the step that asks for it. This is the only value
+                in the guide the manifest cannot carry — it is built from this
+                deployment's origin — and it is worth nothing anywhere except
+                beside the field it gets pasted into.
+              */}
+              {step.showRedirectUri && hasRedirect && (
+                <span className="mt-2 block">
+                  {redirectUri ? (
+                    <span className="flex gap-2">
+                      <input
+                        readOnly
+                        value={redirectUri}
+                        aria-label="Redirect URI"
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="min-w-0 flex-1 rounded-md border border-input bg-muted px-3 py-2 font-mono text-xs text-foreground shadow-sm"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={copyRedirectUri}
+                        icon={
+                          copied ? (
+                            <Check className="h-4 w-4" aria-hidden />
+                          ) : (
+                            <Copy className="h-4 w-4" aria-hidden />
+                          )
+                        }
+                      >
+                        {copied ? "Copied" : "Copy"}
+                      </Button>
+                    </span>
+                  ) : (
+                    <span className="block rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
+                      Set <code className="font-mono text-xs">NEXTAUTH_URL</code> to this
+                      deployment&apos;s public URL — the redirect URI is built from it and
+                      cannot be shown until it is set.
+                    </span>
+                  )}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      {/*
+        Reference material, after the steps rather than inside one: a scope
+        table under "Create a Google Cloud OAuth app" reads as part of that step
+        and gets done or skipped accordingly. A link here has no sentence around
+        it, so its "?" says when to open it.
+
+        One line: the label, then the links side by side. When they run past
+        the edge they wrap under the first link, not under the label, so the
+        label stays a column of its own.
+      */}
+      {setup.docs && setup.docs.length > 0 && (
+        <section className="mt-4 flex items-baseline gap-3 border-t border-border pt-3">
+          <h4 className="shrink-0 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            Reference
+          </h4>
+          <ul className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5">
+            {setup.docs.map((doc) => (
+              <li key={doc.url} className="text-sm">
+                <DocLink link={doc} />{" "}
+                <InfoTooltip tip={doc.why} className="align-text-bottom">
+                  <HelpCircle
+                    aria-label={`When to open ${doc.label}`}
+                    role="img"
+                    className="h-4 w-4 text-muted-foreground hover:text-foreground"
+                  />
+                </InfoTooltip>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
 }
 
-/** Ties the submit button, which lives in the action row, to the form above it. */
-const CREDENTIALS_FORM_ID = "connector-credentials-form";
+/**
+ * "How to set up", top right of the Configuration tab, and the provider-side
+ * steps in a large panel under it. Not a step of its own: the fields are what
+ * the tab is for, and the steps stay one click away while they are filled in,
+ * so a value copied from the provider's console goes straight into its field.
+ *
+ * ESCAPE CLOSES THIS LAYER AND ONLY THIS ONE. The dialog underneath closes on
+ * Escape from a document listener, so the key is caught here in the capture
+ * phase and stopped: one press, one layer. A press outside closes it too,
+ * including one elsewhere in the dialog, which stays open.
+ */
+function SetupGuide(props: {
+  setup: ConnectorSetupGuide;
+  hasRedirect: boolean;
+  redirectUri: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const title = props.setup.title ?? "Get your credentials";
+
+  const close = useCallback((returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) buttonRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    // Into the panel, so Tab carries on through its links and the copy button.
+    panelRef.current?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) close(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      close(true);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, close]);
+
+  return (
+    <div ref={rootRef} className="relative shrink-0">
+      <Button
+        ref={buttonRef}
+        size="sm"
+        icon={<BookOpen className="h-4 w-4" aria-hidden />}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => (open ? close(false) : setOpen(true))}
+      >
+        How to set up
+      </Button>
+
+      {open && (
+        <div
+          ref={panelRef}
+          id={panelId}
+          role="dialog"
+          aria-label={title}
+          tabIndex={-1}
+          className={cn(
+            "mix-popover",
+            CARD_SURFACE,
+            "absolute right-0 top-full z-30 mt-1 max-h-[min(34rem,65vh)] w-[40rem] max-w-[calc(100vw-3rem)] overflow-y-auto p-4 shadow-lg focus:outline-none",
+          )}
+        >
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <h3 className="pt-1.5 text-sm font-semibold text-foreground">{title}</h3>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label="Close"
+              icon={<X className="h-4 w-4" aria-hidden />}
+              onClick={() => close(true)}
+            />
+          </div>
+          <SetupSteps {...props} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A Verify pressed in this dialog: what it said, and when it answered. */
+type LiveCheck = { at: number } & (
+  | { ok: true; detail: string | null }
+  | { ok: false; message: string; adminHint: string | null; upstreamRequestId: string | null }
+);
+
+/** What the Verified row says. */
+export type VerifyView =
+  | { kind: "unverified" }
+  | { kind: "passed"; at: number; detail: string | null }
+  | {
+      kind: "failed";
+      at: number;
+      message: string;
+      adminHint: string | null;
+      upstreamRequestId: string | null;
+      /** The last pass before it, if any: "it worked on Tuesday" is still true. */
+      lastPassedAt: number | null;
+    };
 
 /**
- * The progress rail: every step as a circle, only one panel below it.
- *
- * WHY A RAIL AND NOT A LIST OF COLLAPSED ROWS. Showing one step at a time is
- * the point — an admin pasting a client secret does not need three other steps
- * in view — but hiding the others costs the two things a list gave for free:
- * where am I, and how much is left. The rail gives both back in one line, and
- * it is where the green ticks live, so progress stays visible while content
- * does not.
- *
- * Circles are buttons. Going back to re-copy a redirect URI or replace a leaked
- * secret has to be possible, and this is the only way back once a step is no
- * longer rendered.
+ * The latest check: this dialog's own Verify when one was pressed, since it is
+ * newer than anything the page was rendered with, or else what is stored. A
+ * stored failure is always newer than the stored pass, since a pass clears it
+ * (lib/connectors/config.ts). Saving changed credentials clears both, so a
+ * check of the credentials they replaced never reads as one of these.
  */
-function StepRail({
-  steps,
-  currentId,
-  maxReachable,
-  onSelect,
-}: {
-  steps: Step[];
-  currentId: string;
-  /** Index of the furthest step that can be opened. Later ones are locked. */
-  maxReachable: number;
-  onSelect: (id: string) => void;
-}) {
-  const blocker = steps[maxReachable];
+export function verifyView(stored: ConnectorVerification, live: LiveCheck | null): VerifyView {
+  if (live?.ok) return { kind: "passed", at: live.at, detail: live.detail };
+  if (live) {
+    const { at, message, adminHint, upstreamRequestId } = live;
+    return { kind: "failed", at, message, adminHint, upstreamRequestId, lastPassedAt: stored.verifiedAt };
+  }
+  if (stored.failure) return { kind: "failed", ...stored.failure, lastPassedAt: stored.verifiedAt };
+  if (stored.verifiedAt !== null) return { kind: "passed", at: stored.verifiedAt, detail: stored.detail };
+  return { kind: "unverified" };
+}
+
+/**
+ * The Verified row's words: a pill, then when. The times are relative to the
+ * reader's clock, so they render on the client; the server's pass has the
+ * pill alone.
+ */
+function VerifiedValue({ view, note }: { view: VerifyView; note: string | null }) {
+  const when = useClientValue(() => (view.kind === "unverified" ? null : formatRelative(view.at)), null);
+  const lastPassed = useClientValue(
+    () => (view.kind === "failed" && view.lastPassedAt !== null ? formatRelative(view.lastPassedAt) : null),
+    null,
+  );
+  let pill: ReactNode;
+  let words: string | null;
+  if (view.kind === "unverified") {
+    pill = <StatusPill tone="neutral">Not verified</StatusPill>;
+    words = note;
+  } else if (view.kind === "passed") {
+    pill = <StatusPill tone="success">Verified</StatusPill>;
+    words = [when && `Last verified ${when}`, view.detail].filter(Boolean).join(" — ") || null;
+  } else {
+    pill = <StatusPill tone="danger">Failed</StatusPill>;
+    words = [when && `Checked ${when}`, lastPassed && `last verified ${lastPassed}`].filter(Boolean).join(" · ") || null;
+  }
   return (
-    <ol className="flex items-center">
-      {steps.map((step, i) => {
-        const isCurrent = step.id === currentId;
-        const locked = i > maxReachable;
-        return (
-          <li key={step.id} className="flex flex-1 items-center last:flex-none">
-            <button
-              type="button"
-              onClick={() => onSelect(step.id)}
-              disabled={locked}
-              aria-current={isCurrent ? "step" : undefined}
-              // The number/tick is decorative next to this: the label is what
-              // carries the step's name and its state to a screen reader —
-              // including *why* a locked step cannot be opened, which a greyed
-              // circle communicates to nobody.
-              aria-label={`Step ${i + 1} of ${steps.length}: ${step.title}${
-                step.done
-                  ? " (completed)"
-                  : locked && blocker
-                    ? ` (locked — finish "${blocker.title}" first)`
-                    : ""
-              }`}
-              title={
-                locked && blocker
-                  ? `Finish "${blocker.title}" first`
-                  : step.title
-              }
-              // Dimming is legal here and almost nowhere else: WCAG 1.4.3
-              // exempts inactive controls. See docs/apps/ux.md#never-dim-a-token.
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-                step.done
-                  ? "border-success bg-success text-success-foreground"
-                  : isCurrent
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : locked
-                      ? "cursor-not-allowed border-border bg-muted text-foreground disabled:opacity-50"
-                      : "border-border bg-muted text-foreground hover:border-primary"
-              }`}
-            >
-              {step.done ? <Check className="h-4 w-4" aria-hidden /> : i + 1}
-            </button>
-            {i < steps.length - 1 && (
-              // The connector turns green only once the step behind it is done,
-              // so the rail reads as a filling progress bar rather than as
-              // decoration between circles.
-              <span
-                aria-hidden
-                className={`mx-1.5 h-0.5 flex-1 rounded-full ${
-                  step.done ? "bg-success" : "bg-border"
-                }`}
-              />
-            )}
-          </li>
-        );
-      })}
-    </ol>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {pill}
+      {words && <span className="text-sm text-muted-foreground">{words}</span>}
+    </span>
   );
 }
 
@@ -672,34 +888,18 @@ export default function ConnectorConfigureDialog({
   const [tab, setTab] = useState<DialogTab>(initialTab);
   const [saving, startSave] = useTransition();
   const [testing, startTest] = useTransition();
-  const [outcome, setOutcome] = useState<ConnectorTestOutcome | null>(null);
-  const [copied, setCopied] = useState(false);
   /**
-   * Which step the admin has navigated to, or `undefined` to follow the
-   * checklist — the first unfinished step. Clearing it after a successful
-   * action is what makes the wizard advance on its own: save the credentials
-   * and the next render lands on authorizing.
-   *
-   * There is no "closed" state: exactly one step is always showing.
+   * The latest Verify pressed here, which the Verified row shows over what the
+   * page was rendered with. A save clears it: it checked the credentials the
+   * save replaced.
    */
-  const [pinnedStep, setPinnedStep] = useState<string | undefined>(undefined);
+  const [live, setLive] = useState<LiveCheck | null>(null);
   /**
-   * Walking the wizard again from Re-configure, on a connector already set up.
-   * Until the last step's button is pressed, the wizard stays up even though
-   * every step is done; pressing it brings the summary back.
+   * Changing credentials already saved, from Re-configure: the form in the
+   * summary's place until Save or Cancel. Nothing saved yet, and the form is
+   * all the tab shows, so this is only ever about a second save.
    */
-  const [resetting, setResetting] = useState(false);
-  /**
-   * A Verify that passed in this dialog, and the admin still on Configuration:
-   * "Set up and working" answers that button, so it shows then and only then.
-   * Moving to another tab ends it, and a connector set up before the dialog
-   * opened never shows it: the summary's rows already say it works.
-   */
-  const [justVerified, setJustVerified] = useState(false);
-  function changeTab(next: DialogTab) {
-    setJustVerified(false);
-    setTab(next);
-  }
+  const [editing, setEditing] = useState(false);
 
   const { oauth, setup, state, verification } = connector;
   const isOAuth = oauth !== null;
@@ -716,7 +916,7 @@ export default function ConnectorConfigureDialog({
     [connector.auth],
   );
   /**
-   * Only what this connector actually asks for, for the consent step: every
+   * Only what this connector actually asks for, for the Access row: every
    * scope it requests, its write scopes included, since nothing here is
    * read-only (lib/connectors/writable.ts).
    */
@@ -749,7 +949,6 @@ export default function ConnectorConfigureDialog({
   */
   const reconnectForWrites = isOAuth && oauth.connected && grantWrites === false;
   const authorized = isOAuth ? oauth.connected && !reconnectForWrites : true;
-  const verified = verification.verifiedAt !== null;
   const disabled = connector.disabledAt !== null;
 
   /*
@@ -761,11 +960,6 @@ export default function ConnectorConfigureDialog({
     () => (oauth?.expiresAt ? formatRelative(oauth.expiresAt) : null),
     null,
   );
-  const verifiedText = useClientValue(
-    () =>
-      verification.verifiedAt ? formatRelative(verification.verifiedAt) : null,
-    null,
-  );
   const configuredText = useClientValue(
     () =>
       verification.configuredAt
@@ -774,435 +968,57 @@ export default function ConnectorConfigureDialog({
     null,
   );
 
-  async function copyRedirectUri() {
-    if (!redirectUri) return;
-    try {
-      await navigator.clipboard.writeText(redirectUri);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard access can be refused (permissions, insecure origin). The
-      // input is readOnly-and-selectable precisely so this stays recoverable by
-      // hand rather than being a dead end.
-    }
-  }
-
-  // The required fields by name: an optional one doesn't hold up the step.
+  // The required fields by name: an optional one doesn't hold up a first save.
   const credentialNames = credentialNamesOf(connector.credentialFields);
-
-  const steps: Step[] = [];
-
-  /*
-    Move forward to a named step.
-
-    NEVER by clearing the pin. "Follow the checklist" resolves to the first
-    unfinished step, and immediately after a save the revalidated props have not
-    landed yet — so the checklist still says step one, the wizard snaps back
-    there, and then jumps forward again a moment later. Pinning the next step by
-    id is the only form of advancing that cannot go backwards.
-  */
-  function advanceFrom(stepId: string) {
-    const i = steps.findIndex((st) => st.id === stepId);
-    const next = i >= 0 ? steps[i + 1] : undefined;
-    if (next) setPinnedStep(next.id);
-  }
-
-  /*
-    Step one is the provider's own console, which we cannot check — nothing here
-    can tell whether the Gmail API got enabled. It ticks when the credentials
-    arrive instead: you cannot hold a Client ID you never created an app for. An
-    inferred tick beats a checkbox the admin ticks themselves, which records
-    only that they clicked it.
-  */
-  if (setup) {
-    steps.push({
-      id: "provider",
-      title: setup.title ?? "Get your credentials",
-      done: credentialsSaved,
-      body: (
-        <>
-          <ol className="space-y-2">
-            {setup.steps.map((step, i) => (
-              <li key={i} className="flex gap-2.5 text-sm">
-                <span
-                  aria-hidden
-                  className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums text-foreground"
-                >
-                  {i + 1}
-                </span>
-                <span className="text-foreground">
-                  <StepText step={step} />
-                  {/*
-                    The rationale sits behind the "?" rather than in the
-                    sentence. InfoTooltip opens on focus as well as hover, so
-                    this is not a mouse-only explanation the way a `title=`
-                    would be.
-                  */}
-                  {step.why && (
-                    <>
-                      {" "}
-                      <InfoTooltip tip={step.why} className="align-text-bottom">
-                        <HelpCircle
-                          aria-label={`Why: ${step.text}`}
-                          role="img"
-                          className="h-4 w-4 text-muted-foreground hover:text-foreground"
-                        />
-                      </InfoTooltip>
-                    </>
-                  )}
-
-                  {/*
-                    Directly under the step that asks for it. This is the only
-                    value in the guide the manifest cannot carry — it is built
-                    from this deployment's origin — and it is worth nothing
-                    anywhere except beside the field it gets pasted into.
-                  */}
-                  {step.showRedirectUri && hasRedirect && (
-                    <span className="mt-2 block">
-                      {redirectUri ? (
-                        <span className="flex gap-2">
-                          <input
-                            readOnly
-                            value={redirectUri}
-                            aria-label="Redirect URI"
-                            onFocus={(e) => e.currentTarget.select()}
-                            className="min-w-0 flex-1 rounded-md border border-input bg-muted px-3 py-2 font-mono text-xs text-foreground shadow-sm"
-                          />
-                          <Button
-                            size="sm"
-                            onClick={copyRedirectUri}
-                            icon={
-                              copied ? (
-                                <Check className="h-4 w-4" aria-hidden />
-                              ) : (
-                                <Copy className="h-4 w-4" aria-hidden />
-                              )
-                            }
-                          >
-                            {copied ? "Copied" : "Copy"}
-                          </Button>
-                        </span>
-                      ) : (
-                        <span className="block rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
-                          Set{" "}
-                          <code className="font-mono text-xs">
-                            NEXTAUTH_URL
-                          </code>{" "}
-                          to this deployment&apos;s public URL — the redirect
-                          URI is built from it and cannot be shown until it is
-                          set.
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </>
-      ),
-    });
-  }
-
-  const credentialsStep: Step = {
-    id: "credentials",
-    title: `Save your ${credentialNames}`,
-    done: credentialsSaved,
-    mustComplete: true,
-    body: (
-      <>
-        {setup?.notes?.credentials && (
-          <StepNote>{setup.notes.credentials}</StepNote>
-        )}
-        <form
-          id={CREDENTIALS_FORM_ID}
-          action={(formData) =>
-            startSave(async () => {
-              // Nothing typed, on a set already saved: Next only moves on.
-              // Saving an empty form writes nothing and audits a save that
-              // didn't happen.
-              const typed = connector.credentialFields.some(
-                (f) => String(formData.get(f.key) ?? "").length > 0,
-              );
-              if (!typed && credentialsSaved) {
-                advanceFrom("credentials");
-                return;
-              }
-              const saved = await configureAction(formData);
-              // Only a save that leaves a usable set completes this step;
-              // advancing regardless would let an empty submit skip straight past
-              // it. The required fields stop an empty first save in the browser.
-              if (saved) advanceFrom("credentials");
-            })
-          }
-          className="space-y-4"
-        >
-          <input type="hidden" name="connectorName" value={connector.name} />
-          {connector.credentialFields.map((field) => {
-            // Required only while nothing is stored, and an optional field
-            // never: blank keeps what is there (lib/connectors/credential-form.ts).
-            const view = credentialFieldView(field, {
-              any: credentialsSaved,
-              field: connector.savedCredentialKeys.includes(field.key),
-            });
-            return (
-              <Field key={field.key} label={view.label} required={view.required} hint={view.hint}>
-                {(args) => (
-                  <input
-                    {...args}
-                    type={field.type === "password" ? "password" : "text"}
-                    name={field.key}
-                    required={view.required}
-                    autoComplete="off"
-                    placeholder={view.placeholder}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                  />
-                )}
-              </Field>
-            );
-          })}
-        </form>
-      </>
-    ),
-    // Next saves what was typed and moves on: there is no separate save.
-    action: (
-      <Button
-        type="submit"
-        form={CREDENTIALS_FORM_ID}
-        variant="primary"
-        size="sm"
-        busy={saving}
-        busyLabel="Saving…"
-      >
-        Next
-      </Button>
-    ),
-    actionAdvances: true,
-  };
   // A connector that declares no credential fields — a public API — has
-  // nothing to save, so the wizard goes from the provider's steps to Verify.
+  // nothing to save, so the tab is its summary from the start.
   const hasCredentials = connector.credentialFields.length > 0;
   const savedCredentialNames = connector.credentialFields
     .filter((f) => connector.savedCredentialKeys.includes(f.key))
     .map((f) => f.label)
     .join(" and ");
-  if (hasCredentials) steps.push(credentialsStep);
-
-  /*
-    Everything an app can call through it, before it is connected and
-    verified. Nothing to do here, so it ticks when the credentials arrive, as
-    the provider's steps do, and moves on with Next. A connector declaring no
-    method has nothing to list, and no such step.
-  */
-  if (connector.telemetry.length > 0) {
-    steps.push({
-      id: "methods",
-      title: "This connector's methods",
-      done: hasCredentials ? credentialsSaved : true,
-      body: (
-        <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
-          {connector.telemetry.map((m, i) => (
-            <li
-              key={m.method}
-              className={`flex flex-wrap items-baseline gap-x-2 px-3 py-2 text-sm ${i % 2 === 1 ? "bg-muted/60" : ""}`}
-            >
-              <span className="font-mono text-foreground">{m.method}</span>
-              <span className="text-muted-foreground">{m.description ?? m.operation}</span>
-            </li>
-          ))}
-        </ul>
-      ),
-    });
-  }
-
-  if (isOAuth) {
-    steps.push({
-      id: "authorize",
-      title: connector.userScoped ? "Connect your account" : "Authorize access",
-      done: authorized,
-      mustComplete: true,
-      body: (
-        <>
-          {/*
-            A user-scoped connector has no deployment-wide grant: each person
-            connects their own. The admin connects theirs here, which proves
-            the app registration works and gives Verify a grant to test with.
-          */}
-          {connector.userScoped ? (
-            <p className="text-sm text-muted-foreground">
-              Each person signs in with their own account, from My
-              Connections. Connect yours here to prove the app registration
-              works; Verify then tests with your account. The token comes back
-              encrypted and refreshes itself.
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              You will be sent to the provider to sign in and approve. The
-              token comes back encrypted and refreshes itself; there is one
-              credential set for the whole deployment, not one per person.
-            </p>
-          )}
-          {setup?.notes?.authorize && (
-            <StepNote>{setup.notes.authorize}</StepNote>
-          )}
-          {reconnectForWrites && (
-            <StepNote>
-              {connector.displayName} now asks for write access too, and the
-              current grant doesn&apos;t hold it. Connect again so the provider
-              grants it.
-            </StepNote>
-          )}
-
-          {/* Only the requested subset. `oauth.scopes` is the provider's whole
-              catalogue, and listing all of it here would misrepresent what this
-              consent screen is about to ask for. */}
-          {requestedScopes.length > 0 && (
-            <div>
-              <p className="text-xs text-muted-foreground">Access requested:</p>
-              <ul className="mt-1 space-y-0.5">
-                {requestedScopes.map((s) => (
-                  <li
-                    key={s.scope}
-                    className="break-all font-mono text-[11px] text-muted-foreground"
-                  >
-                    {s.scope}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {authorized && expiryText && (
-            <p className="text-sm text-muted-foreground">
-              Connected — the access token expires {expiryText} and refreshes
-              itself.
-            </p>
-          )}
-
-          {!credentialsSaved && (
-            <p className="text-sm text-warning">
-              Save the {credentialNames} first — the authorization request is
-              built from them.
-            </p>
-          )}
-        </>
-      ),
-      action: (
-        <>
-          {/*
-            Two elements, one control. When it works it must be a plain anchor:
-            this starts a full-page navigation out to the provider and back, and
-            `return` carries the connector name so the dialog reopens on the way
-            back. When it cannot work yet it is a real disabled <button>, which
-            is both the honest semantics and the only legal way to render an
-            inactive control here — dimming a token is allowed for a genuinely
-            disabled control and nowhere else (docs/apps/ux.md#never-dim-a-token).
-          */}
-          {credentialsSaved ? (
-            <a
-              href={`/api/connectors/${encodeURIComponent(connector.name)}/oauth/start?return=${encodeURIComponent(
-                `/admin/connectors?connector=${connector.name}`,
-              )}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Link2 className="h-4 w-4" aria-hidden />
-              {oauth.connected ? "Reconnect" : "Connect"}
-            </a>
-          ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled
-              icon={<Link2 className="h-4 w-4" aria-hidden />}
-            >
-              Connect
-            </Button>
-          )}
-        </>
-      ),
-    });
-  }
-
-  steps.push({
-    id: "verify",
-    title: "Verify the connection",
-    done: verified,
-    mustComplete: true,
-    body: (
-      <>
-        <p className="text-sm text-muted-foreground">
-          Makes one real call to the service. This is what turns
-          &ldquo;configured&rdquo; from a claim into a fact — a key pasted with
-          a trailing space fails here instead of through a broken widget next
-          week.
-        </p>
-        {setup?.notes?.verify && <StepNote>{setup.notes.verify}</StepNote>}
-
-        {outcome && !testing && (
-          <StatusPill tone={outcome.ok ? "success" : "danger"}>
-            {outcome.ok ? "Connection works" : "Connection failed"}
-          </StatusPill>
-        )}
-
-        {outcome && !testing && (
-          <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">
-              {outcome.ok
-                ? (outcome.detail ?? "The service accepted our credentials.")
-                : outcome.message}
-            </p>
-            {!outcome.ok && outcome.adminHint && (
-              <p className="text-xs text-muted-foreground">
-                {outcome.adminHint}
-              </p>
-            )}
-            {!outcome.ok && outcome.upstreamRequestId && (
-              <p className="font-mono text-[11px] text-muted-foreground">
-                Reference: {outcome.upstreamRequestId}
-              </p>
-            )}
-          </div>
-        )}
-
-        {verified && !outcome && verifiedText && (
-          <p className="text-xs text-muted-foreground">
-            Last verified {verifiedText}
-            {verification.detail ? ` — ${verification.detail}` : ""}.
-          </p>
-        )}
-      </>
-    ),
-    action: (
-      <Button
-        size="sm"
-        variant={verified ? "secondary" : "primary"}
-        onClick={() =>
-          startTest(async () => {
-            const result = await testAction(connector.name);
-            setOutcome(result);
-            // Nothing to advance to — verify is the last step. A pass makes
-            // `allDone` true, which swaps the wizard for the summary on its
-            // own, and ends a Re-configure for the same reason. A failure keeps
-            // the wizard up, with the reason above. Clearing the pin here
-            // would only risk a flash of step one while the revalidated props
-            // are still in flight.
-            if (result.ok) {
-              setResetting(false);
-              setJustVerified(true);
-            }
-          })
-        }
-        busy={testing}
-        busyLabel="Testing…"
-        icon={<PlugZap className="h-4 w-4" aria-hidden />}
-      >
-        {verified ? "Verify again" : "Verify connection"}
-      </Button>
-    ),
-  });
+  /** Nothing saved yet, or the saved set being changed: the form, and nothing else. */
+  const formVisible = hasCredentials && (!credentialsSaved || editing);
 
   /** A public API: no credential, so no permissions and no scope page. */
   const authenticates = (connector.auth?.strategy ?? "none") !== "none";
+
+  const view = verifyView(verification, live);
+  /*
+    Verify calls the provider with the grant, so an OAuth connector needs one
+    first: the deployment's, or for a user-scoped one, this admin's own.
+  */
+  const verifyBlocked = isOAuth && !oauth.connected;
+
+  function verify() {
+    startTest(async () => {
+      try {
+        const outcome = await testAction(connector.name);
+        setLive(
+          outcome.ok
+            ? { at: Date.now(), ok: true, detail: outcome.detail }
+            : {
+                at: Date.now(),
+                ok: false,
+                message: outcome.message,
+                adminHint: outcome.adminHint,
+                upstreamRequestId: outcome.upstreamRequestId,
+              },
+        );
+      } catch {
+        // The action itself didn't answer: a dropped connection, or a session
+        // that ended. Nothing was checked, but the row must not go on
+        // claiming a pass from before the press.
+        setLive({
+          at: Date.now(),
+          ok: false,
+          message: "Verify didn't finish: MixOS didn't answer.",
+          adminHint: "Reload the page and try again.",
+          upstreamRequestId: null,
+        });
+      }
+    });
+  }
 
   // Apps and Methods say how many: what a change here reaches, before opening them.
   const tabs: Array<{ key: DialogTab; label: string }> = [
@@ -1212,50 +1028,13 @@ export default function ConnectorConfigureDialog({
     { key: "logs", label: "Usage Logs" },
   ];
 
-  const allDone = steps.every((s) => s.done);
-  const firstUnfinished = steps.find((s) => !s.done)?.id;
-
-  /*
-    How far the wizard is open. The first step that must complete and has not
-    is itself reachable — you have to be able to work on it — and everything
-    after it is locked, because it cannot be attempted yet anyway: Connect
-    without a client secret is a request the provider rejects, and Verify
-    without a grant is a call that cannot be made.
-
-    Enforced on the CONTROLS — the rail's buttons and the Next button — rather
-    than by clamping the open step. Clamping would fight the moment right after
-    a save, when the server has confirmed the write but the revalidated props
-    have not arrived, and the wizard would snap backwards again.
-  */
-  const blockedAt = steps.findIndex((st) => st.mustComplete && !st.done);
-  const maxReachable = blockedAt === -1 ? steps.length - 1 : blockedAt;
-  const currentId = pinnedStep ?? firstUnfinished ?? steps[0].id;
-  const currentIndex = Math.max(
-    0,
-    steps.findIndex((s) => s.id === currentId),
-  );
-  const current = steps[currentIndex];
-  const nextStep = steps[currentIndex + 1];
-  /** Set up, and not being set up again: the summary in the wizard's place. */
-  const summaryVisible = allDone && !resetting;
-
-  /*
-    The provider's steps and the methods list are the steps with nothing to
-    validate — their ticks are inferred from the credentials arriving — so they
-    are the ones that need an explicit way forward. Every other step advances
-    by succeeding at its own action, which is why the others carry a Next only
-    once they are done.
-  */
-  const canAdvance = nextStep != null && currentIndex < maxReachable;
-  const advance: ReactNode = canAdvance ? (
-    <Button
-      variant="primary"
-      size="sm"
-      onClick={() => setPinnedStep(nextStep!.id)}
-    >
-      Next
-    </Button>
+  const guide = setup ? (
+    <SetupGuide setup={setup} hasRedirect={hasRedirect} redirectUri={redirectUri} />
   ) : null;
+
+  const connectHref = `/api/connectors/${encodeURIComponent(connector.name)}/oauth/start?return=${encodeURIComponent(
+    `/admin/connectors?connector=${connector.name}`,
+  )}`;
 
   return (
     <Dialog
@@ -1295,7 +1074,7 @@ export default function ConnectorConfigureDialog({
           <FolderTabs
             items={tabs}
             active={tab}
-            onChange={changeTab}
+            onChange={setTab}
             surface="card"
           />
           <span className="flex shrink-0 items-center gap-1.5">
@@ -1382,26 +1161,121 @@ export default function ConnectorConfigureDialog({
           />
         )}
 
+        {/*
+          Hidden rather than unmounted, so half-typed credentials survive a
+          look at another tab.
+        */}
         <section hidden={tab !== "configure"}>
           {/*
-            Set up: the wizard has nothing left to walk anyone through, so it
-            gives way to what the setup produced, and one way back in.
-            Re-reading four completed steps is not what someone opens this tab
-            for.
+            The credentials, first: what the tab is for until they are saved.
+            The provider's steps are behind How to set up, and what an app can
+            call is the Methods tab's. Save is the one way on, and saving is
+            all it does: Connect and Verify are the summary's, once there is
+            something to connect or verify.
           */}
-          {summaryVisible && (
+          {formVisible && (
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="pt-1.5 text-sm font-semibold text-foreground">
+                  Save your {credentialNames}
+                </h3>
+                {guide}
+              </div>
+
+              <div className="mt-3 space-y-3">
+                {setup?.notes?.credentials && (
+                  <StepNote>{setup.notes.credentials}</StepNote>
+                )}
+                <form
+                  id={CREDENTIALS_FORM_ID}
+                  action={(formData) =>
+                    startSave(async () => {
+                      // Nothing typed, on a set already saved: there is
+                      // nothing to save. Saving an empty form writes nothing
+                      // and audits a save that didn't happen.
+                      const typed = connector.credentialFields.some(
+                        (f) => String(formData.get(f.key) ?? "").length > 0,
+                      );
+                      if (!typed && credentialsSaved) {
+                        setEditing(false);
+                        return;
+                      }
+                      // Whether a usable set is now stored is the server's to
+                      // say: the required fields stop an empty first save in
+                      // the browser, and a save that leaves none keeps the
+                      // form up.
+                      const saved = await configureAction(formData);
+                      if (saved) {
+                        setEditing(false);
+                        setLive(null);
+                      }
+                    })
+                  }
+                  className="space-y-4"
+                >
+                  <input type="hidden" name="connectorName" value={connector.name} />
+                  {connector.credentialFields.map((field) => {
+                    // Required only while nothing is stored, and an optional field
+                    // never: blank keeps what is there (lib/connectors/credential-form.ts).
+                    const fieldView = credentialFieldView(field, {
+                      any: credentialsSaved,
+                      field: connector.savedCredentialKeys.includes(field.key),
+                    });
+                    return (
+                      <Field key={field.key} label={fieldView.label} required={fieldView.required} hint={fieldView.hint}>
+                        {(args) => (
+                          <input
+                            {...args}
+                            type={field.type === "password" ? "password" : "text"}
+                            name={field.key}
+                            required={fieldView.required}
+                            autoComplete="off"
+                            placeholder={fieldView.placeholder}
+                            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                          />
+                        )}
+                      </Field>
+                    );
+                  })}
+                </form>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                {editing && credentialsSaved && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mr-auto"
+                    onClick={() => setEditing(false)}
+                  >
+                    Cancel
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  form={CREDENTIALS_FORM_ID}
+                  variant="primary"
+                  size="sm"
+                  busy={saving}
+                  busyLabel="Saving…"
+                >
+                  Save
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/*
+            Saved: what the setup produced, a row each, and where something
+            here can change a row, its control at the row's end: Connect on the
+            account, Verify on Verified.
+          */}
+          {!formVisible && (
             <div className="space-y-4">
-              {justVerified && (
-                <p className="flex flex-wrap items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm text-foreground">
-                  <Check className="h-4 w-4 shrink-0 text-success" aria-hidden />
-                  <span className="font-medium">Set up and working</span>
-                </p>
-              )}
+              {/* Nothing to save means no form to carry it: here instead. */}
+              {!hasCredentials && guide && <div className="flex justify-end">{guide}</div>}
 
               <dl className="divide-y divide-border rounded-md border border-border text-sm">
-                {/* When and by whom, which the banner used to carry: it
-                    shows only right after a Verify now, and this doesn't
-                    stop being true when it goes. */}
                 {configuredText && (
                   <SummaryRow label="Configured">
                     {configuredText}
@@ -1416,13 +1290,39 @@ export default function ConnectorConfigureDialog({
                   </SummaryRow>
                 )}
                 {isOAuth && (
-                  <SummaryRow label={connector.userScoped ? "Your account" : "Account"}>
-                    Connected
-                    {expiryText
-                      ? ` — the access token expires ${expiryText} and refreshes itself.`
-                      : "."}
-                    {connector.userScoped &&
-                      " Everyone else connects their own from My Connections."}
+                  <SummaryRow
+                    label={connector.userScoped ? "Your account" : "Account"}
+                    /*
+                      A plain anchor: this starts a full-page navigation out to
+                      the provider and back, and `return` carries the connector
+                      name so the dialog reopens on the way back.
+                    */
+                    action={
+                      <a
+                        href={connectHref}
+                        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          authorized
+                            ? "bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                            : "bg-primary text-primary-foreground hover:bg-primary/90"
+                        }`}
+                      >
+                        <Link2 className="h-4 w-4" aria-hidden />
+                        {oauth.connected ? "Reconnect" : "Connect"}
+                      </a>
+                    }
+                  >
+                    {!oauth.connected
+                      ? connector.userScoped
+                        ? "Not connected. Each person connects their own account from My Connections; connect yours so Verify can test with it."
+                        : `Not connected. Connect sends you to ${connector.displayName} to approve; the account you approve with is the one the whole deployment acts as.`
+                      : reconnectForWrites
+                        ? `Connected, without write access. ${connector.displayName} now asks for it too: connect again so the provider grants it.`
+                        : `Connected${expiryText ? ` — the access token expires ${expiryText} and refreshes itself.` : "."}${
+                            connector.userScoped ? " Everyone else connects their own from My Connections." : ""
+                          }`}
+                    {!authorized && setup?.notes?.authorize && (
+                      <span className="mt-1 block text-sm text-muted-foreground">{setup.notes.authorize}</span>
+                    )}
                   </SummaryRow>
                 )}
                 {isOAuth && requestedScopes.length > 0 && (
@@ -1430,12 +1330,15 @@ export default function ConnectorConfigureDialog({
                     <span className="flex flex-wrap gap-x-3 gap-y-1">
                       {requestedScopes.map((sc) => (
                         <span key={sc.scope} className="inline-flex items-center gap-1">
-                          <ScopeStatusIcon
-                            verdict={
-                              STATUS_TO_VERDICT[statusByScope.get(sc.scope) ?? ""] ??
-                              "unused"
-                            }
-                          />
+                          {/* Granted or refused is the grant's to say: none yet, no mark. */}
+                          {oauth.connected && (
+                            <ScopeStatusIcon
+                              verdict={
+                                STATUS_TO_VERDICT[statusByScope.get(sc.scope) ?? ""] ??
+                                "unused"
+                              }
+                            />
+                          )}
                           <span className="font-mono text-xs" title={sc.scope}>
                             {shortScopeId(sc.scope)}
                           </span>
@@ -1444,115 +1347,64 @@ export default function ConnectorConfigureDialog({
                     </span>
                   </SummaryRow>
                 )}
-                <SummaryRow label="Connection">
-                  Works
-                  {verifiedText ? `, verified ${verifiedText}` : ""}
-                  {" — "}
-                  {(outcome?.ok ? outcome.detail : verification.detail) ??
-                    (authenticates
-                      ? "the service accepted the credentials."
-                      : "the service answered.")}
-                </SummaryRow>
                 <SummaryRow label="Changes data">
                   {writes.length > 0
                     ? `Yes, through ${writes.length === 1 ? "1 method" : `${writes.length} methods`}, for apps that ask to.`
                     : "No. Every method only reads."}
                 </SummaryRow>
+                {/*
+                  Last, so a failure's reason, under the table, sits right
+                  below it. Verify makes one real call to the provider: what
+                  turns "configured" from a claim into a fact.
+                */}
+                <SummaryRow
+                  label="Verified"
+                  action={
+                    <Button
+                      size="sm"
+                      variant={view.kind === "passed" ? "secondary" : "primary"}
+                      onClick={verify}
+                      disabled={verifyBlocked}
+                      busy={testing}
+                      busyLabel="Verifying…"
+                      icon={<PlugZap className="h-4 w-4" aria-hidden />}
+                    >
+                      {view.kind === "unverified" ? "Verify" : "Re-verify"}
+                    </Button>
+                  }
+                >
+                  <VerifiedValue
+                    view={view}
+                    note={
+                      verifyBlocked
+                        ? connector.userScoped
+                          ? "Connect your account first: Verify tests with it."
+                          : "Connect first: Verify tests with the grant."
+                        : (setup?.notes?.verify ?? null)
+                    }
+                  />
+                </SummaryRow>
               </dl>
 
-              {/* The wizard's corner: where its last button was. */}
-              <div className="flex justify-end border-t border-border pt-3">
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setResetting(true);
-                    setOutcome(null);
-                    setPinnedStep(steps[0].id);
-                  }}
-                >
-                  Re-configure
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {!summaryVisible && (
-            <div>
-              <StepRail
-                steps={steps}
-                currentId={currentId}
-                maxReachable={maxReachable}
-                onSelect={setPinnedStep}
-              />
-
-              <div className="mt-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {current.title}
-                  </h3>
-                  {/* The green tick again, in words, for the step you are
-                      actually looking at — the rail's tick is 8px of glyph. */}
-                  {current.done && (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
-                      <Check className="h-3.5 w-3.5" aria-hidden />
-                      Completed
-                    </span>
+              {view.kind === "failed" && (
+                <div className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground">
+                  <p className="font-medium">{view.message}</p>
+                  {view.adminHint && <p>{view.adminHint}</p>}
+                  {view.upstreamRequestId && (
+                    <p className="font-mono text-xs">Reference: {view.upstreamRequestId}</p>
                   )}
                 </div>
+              )}
 
-                <div className="mt-3 space-y-3">{current.body}</div>
-
-                {/* Always this corner, every step. */}
-                <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                  {currentIndex > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="mr-auto"
-                      onClick={() =>
-                        setPinnedStep(steps[currentIndex - 1].id)
-                      }
-                    >
-                      Back
-                    </Button>
-                  )}
-                  {current.action}
-                  {(current.action == null || (current.done && !current.actionAdvances)) && advance}
+              {/* The form's corner: where its Save was. */}
+              {hasCredentials && (
+                <div className="flex justify-end border-t border-border pt-3">
+                  <Button size="sm" onClick={() => setEditing(true)}>
+                    Re-configure
+                  </Button>
                 </div>
-              </div>
+              )}
             </div>
-          )}
-
-          {/*
-            Reference material, below the checklist rather than inside a step:
-            a scope table under "Create a Google Cloud OAuth app" reads as part
-            of that step and gets done or skipped accordingly. A link here has
-            no sentence around it, so its "?" says when to open it.
-
-            One line: the label, then the links side by side. When they run
-            past the edge they wrap under the first link, not under the label,
-            so the label stays a column of its own.
-          */}
-          {setup?.docs && setup.docs.length > 0 && (
-            <section className="mt-5 flex items-baseline gap-3 border-t border-border pt-3">
-              <h3 className="shrink-0 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                Reference
-              </h3>
-              <ul className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5">
-                {setup.docs.map((doc) => (
-                  <li key={doc.url} className="text-sm">
-                    <DocLink link={doc} />{" "}
-                    <InfoTooltip tip={doc.why} className="align-text-bottom">
-                      <HelpCircle
-                        aria-label={`When to open ${doc.label}`}
-                        role="img"
-                        className="h-4 w-4 text-muted-foreground hover:text-foreground"
-                      />
-                    </InfoTooltip>
-                  </li>
-                ))}
-              </ul>
-            </section>
           )}
         </section>
       </div>

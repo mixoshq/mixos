@@ -538,6 +538,7 @@ describe("the connector switch", { skip }, () => {
       assert.deepEqual(await p.getConnectorVerification(OAUTH), {
         verifiedAt: null,
         detail: null,
+        failure: null,
         configuredAt: null,
         configuredBy: null,
       });

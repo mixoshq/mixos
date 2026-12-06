@@ -5,8 +5,9 @@
 /**
  * The connector dialog, rendered on the server: its tabs, Configuration first and
  * no Details or Scopes; the Read-Only badge beside the name; the Configuration
- * wizard with no step for read-only, and the summary a finished setup gives
- * way to, with its one way back in and no "Set up and working" on opening; the Methods tab's Last used line and its
+ * tab's form with Save and How to set up until credentials are saved, then the
+ * summary, with Connect on the account, Verify on Verified, a failure's reason
+ * under the table, and Re-configure; the Methods tab's Last used line and its
  * "Scope refused"; Usage Logs' failures and refusals in words. And the tile
  * that opens it, which offers Configure only while the connector is enabled.
  */
@@ -15,7 +16,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ConnectorConfigureDialog, { methodNote } from "./connector-configure-dialog";
+import ConnectorConfigureDialog, { methodNote, SetupSteps, verifyView } from "./connector-configure-dialog";
 import ConnectorTile from "./connector-tile";
 import AppCredentialsPanel from "./app-credentials-panel";
 import type { ConnectorWithStatus } from "./connector-registry-list";
@@ -34,8 +35,17 @@ const text = (html: string) =>
 const READ = { method: "listDeals", operation: "GET /deals", description: "Listed deals" };
 const WRITE = { method: "createDeal", operation: "POST /deals", description: "Created a deal", mutates: true };
 
-const UNVERIFIED = { verifiedAt: null, detail: null, configuredAt: null, configuredBy: null };
-const VERIFIED = { verifiedAt: 1, detail: "Found 3 deals.", configuredAt: null, configuredBy: null };
+const UNVERIFIED = { verifiedAt: null, detail: null, failure: null, configuredAt: null, configuredBy: null };
+const VERIFIED = { ...UNVERIFIED, verifiedAt: 1, detail: "Found 3 deals." };
+const FAILED = {
+  ...VERIFIED,
+  failure: {
+    at: 2,
+    message: "The provider rejected the credentials.",
+    adminHint: "Check the key hasn't been revoked.",
+    upstreamRequestId: "req-123",
+  },
+};
 
 function connector(over: Partial<ConnectorWithStatus> = {}): ConnectorWithStatus {
   const telemetry = over.telemetry ?? [READ, WRITE];
@@ -86,7 +96,12 @@ const dialogHtml = (c: ConnectorWithStatus, initialTab?: Tab) =>
     }),
   );
 
-const dialog = (c: ConnectorWithStatus, initialTab?: Tab) => text(dialogHtml(c, initialTab));
+/**
+ * The words a reader sees. Configuration stays mounted, hidden, while another
+ * tab is open, so half-typed credentials survive: its words are left out then.
+ */
+const dialog = (c: ConnectorWithStatus, initialTab?: Tab) =>
+  text(dialogHtml(c, initialTab).replace(/<section hidden="">[\s\S]*?<\/section>/, ""));
 
 /** The folder tabs' labels, in order, and which one is open (ui/folder-tabs.tsx). */
 function tabsOf(html: string) {
@@ -108,59 +123,134 @@ test("a connector whose every method only reads says Read-Only beside its name",
   assert.match(words, /^Acme CRM Read-Only A CRM\./);
 });
 
-test("mid-setup, the wizard shows its step and Back/Next, and no row of shortcuts", () => {
-  const words = dialog(connector());
-  assert.match(words, /Verify the connection/);
-  assert.match(words, /Back/);
-  assert.doesNotMatch(words, /Update credentials|Change access|Reconnect|Verify again|Re-configure/);
-});
+/** The buttons' labels, in order, as a reader sees them. */
+const buttonsOf = (html: string) => [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1]));
 
-test("the credentials step has one way on, Next, which submits the form", () => {
-  const html = dialogHtml(connector({ state: "unconfigured", savedCredentialKeys: [] }));
+const GUIDE = {
+  title: "Create an Acme API key",
+  steps: [
+    { text: "Open API keys in the Acme console.", link: { label: "API keys", url: "https://acme.test/keys" } },
+    { text: "Add this redirect URI to the app.", showRedirectUri: true },
+  ],
+  notes: { credentials: "Paste the key that starts with ak_.", verify: "This reads one deal." },
+  docs: [{ label: "API reference", url: "https://acme.test/docs", why: "To see what each method calls." }],
+};
+
+test("with nothing saved, the tab is the form: its fields, How to set up, and Save, which submits it", () => {
+  const html = dialogHtml(connector({ state: "unconfigured", savedCredentialKeys: [], setup: GUIDE }));
   const words = text(html);
+  assert.match(words, /Save your API Key How to set up Paste the key that starts with ak_\. API Key/);
+  // The provider's steps wait behind the button; the methods are the Methods tab's.
+  assert.doesNotMatch(words, /Open API keys|Create an Acme API key|listDeals|Listed deals/);
+  // Saving is all it does: no Next, no Verify, no step rail.
+  assert.doesNotMatch(words, /Next|Back|Verif|Step 1|Cancel/);
+  const save = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].filter((m) => text(m[1]) === "Save");
+  assert.equal(save.length, 1);
+  assert.match(save[0][0], /type="submit"/);
+  assert.match(save[0][0], /form="connector-credentials-form"/);
+  assert.deepEqual(buttonsOf(html).filter((b) => b === "How to set up"), ["How to set up"]);
+});
+
+test("a connector with no setup guide has no How to set up", () => {
+  const words = dialog(connector({ state: "unconfigured", savedCredentialKeys: [] }));
   assert.match(words, /Save your API Key/);
-  assert.doesNotMatch(words, /Save credentials|Update credentials/);
-  const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].filter((m) => text(m[1]) === "Next");
-  assert.equal(buttons.length, 1, "one Next, never a save button beside it");
-  assert.match(buttons[0][0], /type="submit"/);
-  assert.match(buttons[0][0], /form="connector-credentials-form"/);
+  assert.doesNotMatch(words, /How to set up/);
 });
 
-test("after the credentials, a step lists the connector's methods, before Verify", () => {
-  const labels = [
-    ...renderToStaticMarkup(
-      createElement(ConnectorConfigureDialog, {
-        connector: connector(),
-        open: true,
-        onClose: () => {},
-        initialTab: "configure",
-        configureAction: async () => true,
-        testAction: async () => ({ ok: true as const, detail: null }),
-      }),
-    ).matchAll(/aria-label="(Step [^"]*)"/g),
-  ].map((m) => text(m[1]));
-  assert.deepEqual(labels, [
-    "Step 1 of 3: Save your API Key (completed)",
-    "Step 2 of 3: This connector's methods (completed)",
-    "Step 3 of 3: Verify the connection",
-  ]);
+test("How to set up holds the provider's steps, the redirect URI under the step that asks for it, and the reference links", () => {
+  const steps = (redirectUri: string | null) =>
+    text(renderToStaticMarkup(createElement(SetupSteps, { setup: GUIDE, hasRedirect: true, redirectUri })));
+  const words = steps("https://mixos.test/cb");
+  assert.match(words, /1 Open API keys in the Acme console\. 2 Add this redirect URI to the app\./);
+  assert.match(words, /Copy Reference API reference/);
+  assert.match(renderToStaticMarkup(createElement(SetupSteps, { setup: GUIDE, hasRedirect: true, redirectUri: "https://mixos.test/cb" })), /value="https:\/\/mixos\.test\/cb"/);
+  // No origin configured: it says what to set instead.
+  assert.match(steps(null), /Set NEXTAUTH_URL/);
 });
 
-test("a connector declaring no method has no methods step", () => {
-  const words = dialog(connector({ telemetry: [], dependents: { required: ["Pipeline"], optional: [], writes: [] } }));
-  assert.doesNotMatch(words, /This connector's methods/);
-});
-
-test("set up, the wizard gives way to what it produced, with Re-configure at the bottom", () => {
-  const words = dialog(connector({ verification: VERIFIED }));
-  // Set up before the dialog opened: no banner, which answers only a Verify
-  // just passed here. The rows say it works.
-  assert.doesNotMatch(words, /Set up and working/);
+test("saved and never verified, the summary says Not verified, with Verify and the manifest's note", () => {
+  const html = dialogHtml(connector({ setup: GUIDE }));
+  const words = text(html);
   assert.match(words, /Credentials API Key saved/);
-  assert.match(words, /Connection Works — Found 3 deals\./);
-  assert.match(words, /Changes data Yes, through 1 method, for apps that ask to\./);
-  assert.match(words, /for apps that ask to\. Re-configure /, "last, below the summary");
-  assert.doesNotMatch(words, /Verify the connection|Back|Next|Update credentials|Change access|Verify again/);
+  assert.match(words, /Changes data Yes, through 1 method, for apps that ask to\. Verified Not verified This reads one deal\. Verify /);
+  assert.match(words, /Verify Re-configure Updated/, "Re-configure last, below the table");
+  // The form and its guide give way to the summary.
+  assert.doesNotMatch(words, /Save your API Key|How to set up|Next|Back/);
+});
+
+test("verified, the row says so with the connector's detail, and Re-verify stays on offer", () => {
+  const words = dialog(connector({ verification: VERIFIED }));
+  // The time is the reader's clock's, so the server renders the detail alone.
+  assert.match(words, /Verified Verified Found 3 deals\. Re-verify/);
+  assert.doesNotMatch(words, /Not verified|Failed|Set up and working/);
+});
+
+test("a failed check says Failed on the row, with Re-verify, and its reason under the table", () => {
+  const words = dialog(connector({ verification: FAILED }));
+  assert.match(words, /Verified Failed Re-verify/);
+  assert.match(
+    words,
+    /Re-verify The provider rejected the credentials\. Check the key hasn't been revoked\. Reference: req-123 Re-configure/,
+  );
+  // A pass shows no reason box.
+  assert.doesNotMatch(dialog(connector({ verification: VERIFIED })), /Reference:/);
+});
+
+test("the Verified row reads the latest check: this dialog's own, else the stored failure, else the stored pass", () => {
+  assert.deepEqual(verifyView(UNVERIFIED, null), { kind: "unverified" });
+  assert.deepEqual(verifyView(VERIFIED, null), { kind: "passed", at: 1, detail: "Found 3 deals." });
+  assert.deepEqual(verifyView(FAILED, null), { kind: "failed", ...FAILED.failure, lastPassedAt: 1 });
+  // Pressed here: newer than anything stored, pass or fail.
+  assert.deepEqual(verifyView(FAILED, { at: 9, ok: true, detail: null }), { kind: "passed", at: 9, detail: null });
+  assert.deepEqual(
+    verifyView(VERIFIED, { at: 9, ok: false, message: "No.", adminHint: null, upstreamRequestId: null }),
+    { kind: "failed", at: 9, message: "No.", adminHint: null, upstreamRequestId: null, lastPassedAt: 1 },
+  );
+});
+
+/** A three-legged OAuth connector with its client id and secret saved. */
+const oauthConnector = (connected: boolean, over: Partial<ConnectorWithStatus> = {}) =>
+  connector({
+    credentialFields: [
+      { key: "clientId", label: "Client ID", type: "text" },
+      { key: "clientSecret", label: "Client Secret", type: "password" },
+    ],
+    savedCredentialKeys: ["clientId", "clientSecret"],
+    auth: {
+      strategy: "oauth2_authorization_code",
+      credentialKeys: ["clientId", "clientSecret"],
+      scopes: [{ scope: "deals:read", requested: true, access: "read" }],
+    },
+    state: connected ? "ready" : "needs-authorization",
+    oauth: { connected, expiresAt: null, redirectUri: "https://mixos.test/cb", scopes: [] },
+    ...over,
+  } as Partial<ConnectorWithStatus>);
+
+test("an OAuth connector not yet connected: Connect on its Account row, and Verify waits for it", () => {
+  const html = dialogHtml(oauthConnector(false));
+  const words = text(html);
+  assert.match(words, /Account Not connected\. Connect sends you to Acme CRM to approve; .* Connect Access deals:read/);
+  assert.match(words, /Verified Not verified Connect first: Verify tests with the grant\. Verify/);
+  const verify = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].find((m) => text(m[1]) === "Verify");
+  assert.match(verify?.[0] ?? "", /disabled=""/);
+  assert.match(html, /href="\/api\/connectors\/crm\/oauth\/start\?return=%2Fadmin%2Fconnectors%3Fconnector%3Dcrm"/);
+  // No grant, so no scope is marked granted or refused yet.
+  assert.doesNotMatch(html, /Granted by the provider|Not requested by this connector/);
+});
+
+test("connected, the Account row says so and offers Reconnect, and Verify can run", () => {
+  const html = dialogHtml(oauthConnector(true));
+  const words = text(html);
+  assert.match(words, /Account Connected\. Reconnect/);
+  const verify = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].find((m) => text(m[1]) === "Verify");
+  assert.ok(verify);
+  assert.doesNotMatch(verify[0], /disabled=""/);
+});
+
+test("a public API, with nothing to save, is the summary from the start, with no Re-configure", () => {
+  const words = dialog(connector({ credentialFields: [], savedCredentialKeys: [], auth: { strategy: "none" } }));
+  assert.match(words, /Verified Not verified Verify Updated/);
+  assert.doesNotMatch(words, /Credentials|Save|Re-configure/);
 });
 
 test("the summary of a read-only connector says it changes nothing", () => {
@@ -174,7 +264,7 @@ test("the tabs start at Configuration, which opens by default, and there is no D
   const { labels, selected } = tabsOf(dialogHtml(connector()));
   assert.deepEqual(labels, ["Configuration", "1 App", "2 Methods", "Usage Logs"]);
   assert.deepEqual(selected, ["Configuration"]);
-  assert.match(dialog(connector()), /Verify the connection/);
+  assert.match(dialog(connector()), /Verified Not verified/);
 });
 
 test("Apps and Methods count what they list, one and many", () => {

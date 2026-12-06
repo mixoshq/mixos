@@ -47,15 +47,15 @@ next year.
 
 | Tab | Built from | You write |
 | --- | --- | --- |
-| **Configuration** | the platform's save / authorize / verify steps, plus your provider-side steps; once they are done, a summary of what they produced | **`setup`** |
+| **Configuration** | the credential form with your provider-side steps behind **How to set up**; once saved, a summary of what the setup produced, with Connect and Verify on their rows | **`setup`** |
 | **Apps** | other apps' manifests and switches, the last 30 days of `telemetry_events`, each app's own credentials and limits | *nothing structural* |
 | **Methods** | `telemetry`: each method, its operation and description, whether it changes data, its latest call from `telemetry_events`, and **Scope refused** where the grant lacks a scope it needs; citing `auth.scopesUrl` | **`telemetry[].scopes`**, **`auth.scopesUrl`** |
 | **Usage Logs** | `telemetry_events`: the last 100 recorded calls, filtered by app, user and method | *nothing* |
 
 So there are exactly **three authored surfaces**:
 
-1. **`setup`** — the provider-side steps of the Configure wizard: what an admin
-   does in someone else's console before they have anything to paste in.
+1. **`setup`** — the provider-side steps behind **How to set up**: what an
+   admin does in someone else's console before they have anything to paste in.
 2. **`auth.scopesUrl`** — which page the scope catalogue is read from, and
    where the Methods tab sends an admin to read what a scope allows.
 3. **`telemetry[].scopes`** — which of the scopes you request each method needs,
@@ -91,16 +91,16 @@ change beneath it. The header carries the icon, the display name and the
 `description`; the footer carries provenance — last updated, and the author.
 The dialog opens on **Configuration**. The **Apps** and **Methods** tabs say how
 many they list ("1 App", "23 Methods"), so an admin sees what a change reaches
-before opening either. Once setup is done, **Re-configure**, below the
-Configuration summary, walks the wizard again from its first step.
+before opening either. Once credentials are saved, **Re-configure**, below the
+Configuration summary, brings their form back.
 
 Only an enabled connector has the dialog. A disabled connector's tile offers
 **Enable** in place of **Configure**, **Delete** (the dialog footer's Remove),
 and, while it holds a setup, a red **Reset**, which asks first and then forgets
-its shared setup: the saved credentials, the deployment's grant, when it was
-last verified and the grant's scope snapshot. Each person's own connection and
-an app's own credentials stay. Enabling it again starts the wizard from the
-first step. A link back to a disabled connector, such as the OAuth return,
+its shared setup: the saved credentials, the deployment's grant, its last
+verification and the grant's scope snapshot. Each person's own connection and
+an app's own credentials stay. Enabling it again starts from the credential
+form. A link back to a disabled connector, such as the OAuth return,
 lands on the grid.
 
 Tabs are **never filtered or disabled**: all four (Configuration, Apps, Methods and
@@ -218,74 +218,49 @@ one's email.
 
 ---
 
-## The Configure wizard
+## The Configuration tab
 
-### One step at a time, with a rail
+### The form, until credentials are saved
 
-Only the current step's content renders. That is the point — an admin pasting a
-client secret does not need three other steps in view — but hiding the rest
-costs the two things a list gave for free: *where am I* and *how much is left*.
-A progress rail across the top gives both back in one line, and it is where the
-green ticks live, so progress stays visible while content does not. Its circles
-are buttons: once a step is no longer rendered, that is the only way back to
-re-copy a redirect URI or replace a leaked secret.
+Until a connector holds a usable credential set, the tab is its form: the
+credential fields, the manifest's `setup.notes.credentials` above them, and
+**Save** bottom-right. Save saves and does nothing else. With nothing typed on
+a set already saved there is nothing to save, so it writes nothing and audits
+nothing.
 
-### Next vs. the step's own action
+**How to set up**, top right, opens the provider-side steps in a large panel
+under the button: `setup.steps[]`, this deployment's redirect URI under the
+step that asks for it, and `setup.docs`. The panel and not a step of its own,
+because the fields are what the tab is for, and the steps stay one click away
+while they are filled in. Escape or a press outside closes the panel, never the
+dialog underneath. It is labelled the same for every connector, so it is not
+"How to get keys" on one and "How to connect" on another.
 
-This is the distinction the whole wizard turns on:
+What an app can call through the connector is the Methods tab's, not a step
+here.
 
-- A step the platform **can check** carries its own action — *Connect*,
-  *Verify connection* — and advances by **succeeding**. It has no Next,
-  because completing it *is* advancing. The credentials step's action is
-  itself labelled **Next**: it saves what was typed and moves on, and with
-  nothing typed on a set already saved it only moves on. It never has a
-  second button beside it.
-- A step the platform **cannot check** carries a plain **Next**. Only the
-  provider-side step is in this category: nothing here can tell whether you
-  enabled an API in someone else's console.
+### The summary, once they are
 
-The primary control sits **bottom-right of every step**, whichever kind it is. A
-wizard whose button moves per step makes the reader hunt for it four times.
+Once a set is saved the form gives way to a table of what the setup produced,
+one row each: when it was configured and by whom, the credentials saved, the
+account and the access it was granted (OAuth only), whether it changes data,
+and whether it is **Verified**. A row that something here can change carries
+that control at its right end:
 
-### Advancing must never resolve backwards
+- **Account** carries **Connect**, or **Reconnect** once connected. A plain
+  anchor, since it starts a full-page navigation out to the provider and back.
+  `setup.notes.authorize` sits in this row until the grant holds.
+- **Verified** carries **Verify**, or **Re-verify** once it has been checked,
+  passed or failed. It reads **Not verified**, **Verified** with *Last verified
+  18 hr ago* and the connector's own `detail`, or **Failed**. A failure's
+  reason, the platform's hint and the provider's request id go below the
+  table. `setup.notes.verify` sits in the row until the first check. An OAuth
+  connector's Verify waits for a grant, since it calls the provider with one.
 
-Advance by pinning the next step **by id**. Never by clearing state and letting
-it fall back to "the first unfinished step": immediately after a save the
-revalidated props have not landed, so the checklist still says step one and the
-wizard snaps backwards, then jumps forward a moment later.
-
-Equally, do not advance blindly. Whether a step completed is a **server** fact —
-the action just did the write, so it returns the answer. A client that guesses
-gets it wrong in one of two directions: advance regardless and an empty submit
-skips a step; re-derive from stale props and it snaps back.
-
-### Whether it can change data
-
-A connector with a method declared `mutates` gets one more step, before Connect
-because it decides which scopes Connect asks for: **Choose whether it can change
-data**. It shows whether the connector is read-only or allowed to change data,
-lists the methods that change data, names the apps that ask to, and lists the
-scopes allowing changes adds at Connect. Its action is **Allow changes** or
-**Make read-only**, and you write nothing for it: it is built from `telemetry`,
-`auth.scopes` and the apps' entries.
-
-Read-only is a finished choice, so the step needs nothing done, except while an
-app asks to change data in the connector and changes aren't allowed: that app
-can't be activated, so the checklist stops there. It never locks a later step,
-because keeping a connector read-only is allowed. When changes are allowed on a
-connector whose grant was taken while it was read-only, the Connect step is
-unfinished again until it is connected once more.
-
-### Gating
-
-A step that takes a value or proves something is `mustComplete`. Everything
-after the first incomplete one of those is **locked** — the rail's buttons are
-disabled and Next is not rendered — because those steps cannot be attempted
-anyway: *Connect* without a client secret is a request the provider rejects.
-
-Gate the **controls**, not the open step. Clamping which step may be open fights
-that same post-save moment where the server has confirmed a write the props do
-not yet reflect.
+**Re-configure**, bottom-right, brings the form back, with **Cancel**. A
+connector that declares no `credentialFields` has nothing to save: its tab is
+the summary from the start, with no Re-configure, and How to set up above the
+table when it has a guide.
 
 ### Instructions
 
@@ -309,40 +284,38 @@ Steps come from `setup.steps[]`, and each carries at most four things:
   the sentence never names.
 
 Write the sentence so the destination is named in it. `setup.notes` puts a
-provider-specific warning on a *platform* step instead — Gmail's "sign in as the
-shared mailbox, not as yourself" belongs beside the Connect button, not in a
-paragraph read four minutes earlier.
+provider-specific warning at a *platform* control instead — Gmail's "sign in as
+the shared mailbox, not as yourself" belongs beside the Connect button, not in
+a paragraph read four minutes earlier.
 
-**Do not hand-write an OAuth explanation.** The registry already explains what
-OAuth is, that credentials must be saved before Connect will work, that tokens
-are stored encrypted and refreshed, and that whoever approves is the account the
-whole deployment acts as.
+**Do not hand-write an OAuth explanation.** The registry already explains that
+credentials must be saved before Connect will work and that whoever approves is
+the account the whole deployment acts as.
 
 ---
 
 ## Validation is checked, never asked
 
-Every tick in this dialog is a fact the platform verified. There are no
+Every state in this tab is a fact the platform verified. There are no
 "I've done this" checkboxes: a tick that records only that someone clicked it is
 worse than no tick, because it looks like the same thing.
 
-| Step | Ticked by |
+| Row | Read from |
 | --- | --- |
-| Provider-side setup | *inferred* — credentials exist, so the app behind them does |
-| Save credentials | every declared `credentialKeys` present |
-| Authorize | a refresh or access token stored |
-| Verify | `connector_configs.last_verified_at` set by a real call |
+| Credentials | every declared `credentialKeys` present |
+| Account | a refresh or access token stored |
+| Verified | the latest Verify: `connector_configs.last_verified_at` for a pass, `last_verify_failed_at` for a failure |
 
-A connector that declares no `credentialFields` has no Save step: there is
-nothing to save. A `userScoped` connector has no deployment-wide grant, so its
-Authorize step connects the admin's own account, and Verify makes its call with
-that grant. The tile reads **Configured** once the client id and secret are
-saved, since everyone else connects their own account at `/account/connections`.
+A `userScoped` connector has no deployment-wide grant, so its Account row is the
+admin's own account, and Verify makes its call with that grant. The tile reads
+**Configured** once the client id and secret are saved, since everyone else
+connects their own account at `/account/connections`.
 
-The first is inferred rather than self-reported: you cannot hold a Client ID for
-an app you never created. Only a **successful** verify writes its timestamp — a
-failure leaves "it worked on Tuesday" standing, which is still true and more
-useful than a blank.
+A pass clears an earlier failure. A failure keeps the last pass, shown beside
+it, since "it worked on Tuesday" is still true and more useful than a blank.
+Saving credentials that differ from the stored ones, or a new grant from
+Connect, forgets both: neither says anything about credentials nobody has
+checked. A token refresh renews the same grant and forgets nothing.
 
 ---
 

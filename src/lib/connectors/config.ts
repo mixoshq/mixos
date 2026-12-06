@@ -55,6 +55,7 @@ export async function saveConnectorConfig(
 ): Promise<void> {
   await mutateConnectorCredentials(connectorName, () => credentials, {
     configuredBy: userId,
+    resetsVerification: true,
   });
 }
 
@@ -71,11 +72,27 @@ export async function isConnectorConfigured(
   return !!data;
 }
 
+/** Why the latest Verify failed, as the admin was shown it. */
+export interface ConnectorVerifyFailure {
+  at: number;
+  /** The platform's own words for what went wrong, never the provider's body. */
+  message: string;
+  adminHint: string | null;
+  /** The provider's id for the request, for its support. */
+  upstreamRequestId: string | null;
+}
+
 /** What the registry knows about a connector's row, beyond its credentials. */
 export interface ConnectorVerification {
+  /** The last Verify that passed, since the credentials last changed. */
   verifiedAt: number | null;
   /** The connector's own short, non-sensitive confirmation line. */
   detail: string | null;
+  /**
+   * The latest Verify, when it failed. A pass clears it, so one on record is
+   * always newer than `verifiedAt`.
+   */
+  failure: ConnectorVerifyFailure | null;
   /**
    * When the credentials were last saved, and who saved them.
    *
@@ -91,7 +108,8 @@ export interface ConnectorVerification {
 }
 
 /**
- * Read the last successful verification.
+ * Read the last verification that passed, the latest one if it failed, and who
+ * saved the credentials when.
  *
  * Kept out of the credential blob deliberately: that blob is handed verbatim to
  * a connector's `initialize()`, and a verification timestamp is not a
@@ -108,12 +126,16 @@ export async function getConnectorVerification(
     {
       last_verified_at: Date | null;
       last_verified_detail: string | null;
+      last_verify_failed_at: Date | null;
+      last_verify_failure: unknown;
       updated_at: Date | null;
       display_name: string | null;
     }[]
   >`
     select c.last_verified_at,
            c.last_verified_detail,
+           c.last_verify_failed_at,
+           c.last_verify_failure,
            c.updated_at,
            u.display_name
       from public.connector_configs c
@@ -127,28 +149,39 @@ export async function getConnectorVerification(
     return Number.isFinite(t) ? t : null;
   };
 
+  const failedAt = ms(row?.last_verify_failed_at);
   return {
     verifiedAt: ms(row?.last_verified_at),
     detail: row?.last_verified_detail ?? null,
+    failure: failedAt === null ? null : verifyFailureOf(failedAt, row?.last_verify_failure),
     configuredAt: ms(row?.updated_at),
     configuredBy: row?.display_name ?? null,
   };
 }
 
 /**
- * Record that Test Connection just succeeded.
- *
- * Only ever called on success — a failed test leaves the previous timestamp
- * alone rather than clearing it, because "it worked on Tuesday" is still true
- * and more useful than a blank. The failure itself is shown live in the dialog.
+ * A stored failure, read defensively: the column is jsonb, so a row written by
+ * hand, or by a later version, may not hold the shape this one writes. Its
+ * time alone still says the latest check failed.
  */
-export async function recordConnectorVerified(
-  connectorName: string,
-  detail: string | null,
-): Promise<void> {
-  // A connector that asks for no credentials has nothing for an admin to save,
-  // so its first successful test is when its row comes into being. Without
-  // one, the verification below would update nothing and never be recorded.
+function verifyFailureOf(at: number, raw: unknown): ConnectorVerifyFailure {
+  const o = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const text = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
+  return {
+    at,
+    message: text(o.message) ?? "The connection failed, and no reason was recorded.",
+    adminHint: text(o.adminHint),
+    upstreamRequestId: text(o.upstreamRequestId),
+  };
+}
+
+/**
+ * The row a verification is written to. A connector that asks for no
+ * credentials has nothing for an admin to save, so its first test is when its
+ * row comes into being. Without one, the write would update nothing and never
+ * be recorded.
+ */
+async function ensureConfigRow(connectorName: string): Promise<void> {
   await sql`
     insert into public.connector_configs (connector_name, encrypted_credentials)
     values (
@@ -157,15 +190,47 @@ export async function recordConnectorVerified(
     )
     on conflict (connector_name) do nothing
   `;
+}
 
-  const supabase = createServiceClient();
-  await supabase
-    .from("connector_configs")
-    .update({
-      last_verified_at: new Date().toISOString(),
-      last_verified_detail: detail,
-    })
-    .eq("connector_name", connectorName);
+/**
+ * Record that Verify just passed, which clears a failure recorded before it.
+ */
+export async function recordConnectorVerified(
+  connectorName: string,
+  detail: string | null,
+): Promise<void> {
+  await ensureConfigRow(connectorName);
+  await sql`
+    update public.connector_configs
+       set last_verified_at = now(),
+           last_verified_detail = ${detail},
+           last_verify_failed_at = null,
+           last_verify_failure = null
+     where connector_name = ${connectorName}
+  `;
+}
+
+/**
+ * Record that Verify just failed, and why, so the Verified row still says so
+ * after a reload. The last pass stays: "it worked on Tuesday" is still true,
+ * and more useful than a blank.
+ */
+export async function recordConnectorVerifyFailed(
+  connectorName: string,
+  failure: Omit<ConnectorVerifyFailure, "at"> & { category: string },
+): Promise<void> {
+  await ensureConfigRow(connectorName);
+  await sql`
+    update public.connector_configs
+       set last_verify_failed_at = now(),
+           last_verify_failure = ${sql.json({
+             category: failure.category,
+             message: failure.message,
+             adminHint: failure.adminHint,
+             upstreamRequestId: failure.upstreamRequestId,
+           })}
+     where connector_name = ${connectorName}
+  `;
 }
 
 // ── OAuth token persistence ─────────────────────────────────────────────────
@@ -206,9 +271,18 @@ export async function mutateConnectorCredentials(
   mutate: (
     current: Record<string, string>,
   ) => Promise<Record<string, string> | null> | Record<string, string> | null,
-  /** Records the admin behind an interactive save. Omitted by token writes,
-   *  which are the platform acting on its own, not a person. */
-  opts?: { configuredBy?: string },
+  opts?: {
+    /** Records the admin behind an interactive save. Omitted by token writes,
+     *  which are the platform acting on its own, not a person. */
+    configuredBy?: string;
+    /**
+     * New credentials, from an admin's save or a Connect: when the patch
+     * changes what is stored, the last verification, passed or failed, is
+     * forgotten, since it checked the credentials this replaces. Never set by
+     * a token refresh, which renews the same grant.
+     */
+    resetsVerification?: boolean;
+  },
 ): Promise<Record<string, string>> {
   return sql.begin(async (tx) => {
     await tx`
@@ -234,6 +308,7 @@ export async function mutateConnectorCredentials(
     if (patch === null) return current;
 
     const merged = { ...current, ...patch };
+    const changed = Object.keys(patch).some((k) => current[k] !== patch[k]);
     const encrypted = encrypt(
       JSON.stringify(merged),
       platformKey("connectorEncryption"),
@@ -265,6 +340,16 @@ export async function mutateConnectorCredentials(
       await tx`
         insert into public.connector_configs (connector_name, encrypted_credentials)
         values (${connectorName}, ${encrypted})
+      `;
+    }
+    if (rows[0] && changed && opts?.resetsVerification) {
+      await tx`
+        update public.connector_configs
+           set last_verified_at = null,
+               last_verified_detail = null,
+               last_verify_failed_at = null,
+               last_verify_failure = null
+         where connector_name = ${connectorName}
       `;
     }
     return merged;
@@ -313,9 +398,11 @@ export async function saveConnectorTokens(
   connectorName: string,
   tokens: TokenSet,
 ): Promise<void> {
-  await mutateConnectorCredentials(connectorName, () =>
-    tokensToCredentials(tokens),
-  );
+  // A new grant, perhaps another account's: the last verification checked
+  // the one it replaces.
+  await mutateConnectorCredentials(connectorName, () => tokensToCredentials(tokens), {
+    resetsVerification: true,
+  });
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   getConnectorVerification,
   getDecryptedConfig,
   recordConnectorVerified,
+  recordConnectorVerifyFailed,
   saveConnectorConfig,
 } from "@/lib/connectors/config";
 import { registryConfigState, savedFieldKeys } from "@/lib/connectors/status";
@@ -303,11 +304,11 @@ export default async function ConnectorsAdminPage({
   /**
    * Save credentials and report whether the connector now HAS a usable set.
    *
-   * The boolean is what lets the wizard advance only when the step actually
-   * completed. Returning void meant the dialog had to guess: advance blindly
-   * (and skip past a save that stored nothing) or re-derive from props that
-   * have not been revalidated yet (and snap backwards). Neither is knowable on
-   * the client; the server just did the write, so it answers.
+   * The boolean is what lets the form give way to the summary only when the
+   * save left a usable set. Returning void meant the dialog had to guess:
+   * close the form regardless (and hide a save that stored nothing) or
+   * re-derive from props that have not been revalidated yet. Neither is
+   * knowable on the client; the server just did the write, so it answers.
    */
   async function configureConnector(formData: FormData): Promise<boolean> {
     "use server";
@@ -364,11 +365,16 @@ export default async function ConnectorsAdminPage({
         details: { ok: outcome.ok },
       },
     );
-    // Only a success is recorded. A failure leaves the previous timestamp
-    // alone: "it worked on Tuesday" stays true and stays useful, and the
-    // failure itself is on screen right now.
-    if (outcome.ok) {
-      await recordConnectorVerified(connectorName, outcome.detail);
+    // Both outcomes are kept, for the Verified row: a pass clears an earlier
+    // failure, and a failure keeps the last pass, since "it worked on
+    // Tuesday" stays true. A connector this build doesn't carry has no row
+    // to keep either on.
+    if (connectorRegistry.some((c) => c.name === connectorName)) {
+      if (outcome.ok) {
+        await recordConnectorVerified(connectorName, outcome.detail);
+      } else {
+        await recordConnectorVerifyFailed(connectorName, outcome);
+      }
       revalidatePath("/admin/connectors");
     }
     return outcome;
