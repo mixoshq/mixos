@@ -13,12 +13,13 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { ArrowRight, Gift } from "lucide-react";
+import { ArrowRight, CheckCheck, Gift } from "lucide-react";
 import AuthorIcon from "@/components/release-notes/author-icon";
 import { CARD_SURFACE } from "@/components/ui/card";
 import { StatusDot } from "@/components/ui/status";
 import { getMyRecentReleaseNotes, markMyReleaseNotesSeen } from "@/lib/release-notes/actions";
 import { formatShortNoteDate } from "@/lib/release-notes/format";
+import { unseenIds, withAllSeen } from "@/lib/release-notes/select";
 import {
   RELEASE_NOTE_KINDS,
   type RecentReleaseNoteGroup,
@@ -63,8 +64,10 @@ type Note = RecentReleaseNoteGroup["notes"][number];
  *
  * With nothing in that window there is no icon at all. A note stops being new
  * after a second under the pointer, or a second on screen where there is no
- * hover; its dot goes at once, and the marks go to the server in batches. Once
- * every note is seen the icon stays, without a count, until the window passes.
+ * hover; its dot goes at once, and the marks go to the server in batches. Mark
+ * all as read, in the popover's bar while any is new, sees them all at once.
+ * Once every note is seen the icon stays, without a count, until the window
+ * passes.
  *
  * Loaded once the bar mounts, again on each opening, and when an app is
  * installed or removed (which App Manager announces), since that changes whose
@@ -140,6 +143,23 @@ export default function ReleaseNotesMenu() {
     },
     [send],
   );
+
+  /*
+    Every note listed, seen at once, and sent at once rather than after the
+    pause that gathers a sweep's marks. The button goes with the last new
+    note, so focus moves to the panel instead of to nowhere.
+  */
+  const markAllSeen = useCallback(() => {
+    const ids = unseenIds(groups);
+    if (ids.length === 0) return;
+    for (const id of ids) {
+      seenHere.current.add(id);
+      unsent.current.add(id);
+    }
+    setGroups(withAllSeen);
+    send();
+    panelRef.current?.focus();
+  }, [groups, send]);
 
   const close = useCallback(
     (returnFocus = false) => {
@@ -247,6 +267,16 @@ export default function ReleaseNotesMenu() {
             <h2 id="release-notes-title" className="text-sm font-semibold">
               What&apos;s new
             </h2>
+            {unseen > 0 && (
+              <button
+                type="button"
+                onClick={markAllSeen}
+                className="-my-1 ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-foreground transition-colors hover:bg-brand-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-foreground/60"
+              >
+                <CheckCheck className="h-3.5 w-3.5" aria-hidden />
+                Mark all as read
+              </button>
+            )}
           </div>
 
           <div ref={setList} className="max-h-[min(28rem,65vh)] overflow-y-auto py-1">
