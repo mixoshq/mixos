@@ -982,6 +982,10 @@ export default function ConnectorConfigureDialog({
   // A connector that declares no credential fields — a public API — has
   // nothing to save, so the wizard goes from the provider's steps to Verify.
   const hasCredentials = connector.credentialFields.length > 0;
+  const savedCredentialNames = connector.credentialFields
+    .filter((f) => connector.savedCredentialKeys.includes(f.key))
+    .map((f) => f.label)
+    .join(" and ");
   if (hasCredentials) steps.push(credentialsStep);
 
   /*
@@ -1406,7 +1410,9 @@ export default function ConnectorConfigureDialog({
                 )}
                 {hasCredentials && (
                   <SummaryRow label="Credentials">
-                    {credentialNames} saved
+                    {/* Only the fields holding a value: a connector whose
+                        fields are all optional is set up with none saved. */}
+                    {savedCredentialNames ? `${savedCredentialNames} saved` : "None saved. Every field is optional."}
                   </SummaryRow>
                 )}
                 {isOAuth && (
