@@ -535,3 +535,16 @@ test("a disabled tile with nothing set up offers no Reset", () => {
   );
   assert.match(tile(connector({ state: "unconfigured", disabledAt: OFF })), /Delete Enable/);
 });
+
+test("set up with only optional fields and none saved, the summary doesn't call them saved", () => {
+  const words = dialog(
+    connector({
+      verification: VERIFIED,
+      auth: { strategy: "none" },
+      credentialFields: [{ key: "apiKey", label: "Developer API key", type: "password", optional: true }],
+      savedCredentialKeys: [],
+    }),
+  );
+  assert.match(words, /Credentials None saved\. Every field is optional\./);
+  assert.doesNotMatch(words, /Developer API key saved/);
+});
