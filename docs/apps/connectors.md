@@ -97,7 +97,7 @@ Declares the connector's metadata, what credentials it needs, and how to get the
 | `version` | ✅ | This release, `X.Y.Z`. Apps name the version they were built against. See [Versions](../connectors/architecture.md#versions). | `"version": "1.0.0"` |
 | `icon` | ✅ | The registry tile's icon, a path inside the connector's `assets/` written with that prefix. | `"icon": "assets/icon.svg"` |
 | `description` |  | What the service is, in a sentence or two. Max 140 characters. | `"description": "Project tracking for small teams."` |
-| `setup.title` | ✅ | Label for the provider-side step of the Configure wizard. | `"title": "Create an API key"` |
+| `setup.title` | ✅ | Heading of the provider-side steps behind **How to set up**. | `"title": "Create an API key"` |
 | `setup.steps` | ✅ | At least one step: what the admin does in the provider's own console. | `{ "text": "Open API keys and create a key." }` |
 | `credentialFields` |  | Array of credential fields the admin must provide. Omit it only for a connector that needs no credentials (`auth.strategy` `none`), which is ready as soon as it is installed. |  |
 | `credentialFields[].key` | ✅ | Property name used to access this credential in the connector's initialize method. | `"key": "apiKey"` |

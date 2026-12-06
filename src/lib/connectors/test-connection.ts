@@ -145,7 +145,7 @@ export async function runConnectorTest(
         return {
           ok: false,
           category: "unconfigured",
-          message: `Connect your own ${manifest.displayName} account in the step before this one, or reconnect it if its access has lapsed. Each person signs in with their own account, so the test runs with yours.`,
+          message: `Connect your own ${manifest.displayName} account first, or reconnect it if its access has lapsed. Each person signs in with their own account, so the test runs with yours.`,
           adminHint: null,
           upstreamRequestId: null,
         };
