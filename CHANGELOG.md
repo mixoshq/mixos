@@ -8,6 +8,41 @@ tests and internal changes, and is the notes of its GitHub Release.
 Releases are made with `/mixos deploy release`; see the Release section of
 [.claude/skills/mixos/actions/deploy.md](.claude/skills/mixos/actions/deploy.md).
 
+## v0.13.0 (2026-12-10)
+
+Changes since v0.12.0. The larger ones are described in [WHATS-NEW.md](https://github.com/mixoshq/mixos/blob/v0.13.0/WHATS-NEW.md).
+
+### Features
+
+- **os:** Mark all as read in What's new (ed369732)
+- **os:** a connector's Configuration tab is its form, then a summary with Verified (cdca56dd)
+- **os:** AWS Signature Version 4 for connectors (67175cb1)
+- **os:** filter a connector's Usage Logs; roomier connector and app dialogs (c919bdf2)
+- **os:** a connector's credential field can be optional, and Next saves (2087660c)
+- **os:** show each method's last call, and drop the Scopes tab (8863df58)
+- **os:** open the connector dialog on Configure, and Reset a disabled one (06369bea)
+- **os:** drop Allow changes, and end the connector wizard on a summary (38b8eb89)
+- **os:** sign in with connectors, two-factor, and Admin \> Configuration (6825a620)
+
+### Fixes
+
+- **wall-e-345e113c:** one release note for the pull request that wrote two (0e6b10a2)
+- **os:** name only saved credentials in a connector's summary (d9e14f6a)
+- **scripts:** read libpg-query 18.3's option lists (e04d9c23)
+- **os:** Usage Logs say when calls couldn't be read; tips name the Configuration tab (40dbdc19)
+- **os:** say where a missing permission is granted, and when none is known (badd1320)
+- **os:** word the Methods tab's notes and grey badge for every case (3d9a9143)
+- **os:** MixOS Launcher's Restart stops every service and keeps the copy's port (e5f52388)
+- **os:** name the real holder of a Supabase port, and how to move off it (d4bcfba5)
+- **deps:** bump cross-spawn to 7.1.2 for GHSA-ghv9-86vm-4v8m (8bafda98)
+- **os:** float tooltips above the page, and put a connector's references on one line (02ec755d)
+- **deps:** Bump the npm-minor-and-patch group with 6 updates (75494c18)
+- **os:** run Render's cron tick without a shell (58a8edf2)
+
+### Operations
+
+- **os:** give the Render database 1 GB of disk instead of 15 GB (cc3b7d33)
+
 ## v0.12.0 (2026-11-28)
 
 Changes since v0.11.1. The larger ones are described in [WHATS-NEW.md](https://github.com/mixoshq/mixos/blob/v0.12.0/WHATS-NEW.md).
