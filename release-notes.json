@@ -3,6 +3,10 @@
   "notes": [
     {
       "date": "2027-01-01",
+      "note": "On a phone, the menu bar's icons no longer overlap, and its Apps and What's new menus stay on the screen."
+    },
+    {
+      "date": "2027-01-01",
       "note": "Publish a Privacy Policy and Terms of Service for your install: an admin fills them in under Admin › Configuration, each app and connector can add its own section, and the sign-in page links to both."
     },
     {

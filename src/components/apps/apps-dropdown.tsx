@@ -16,6 +16,7 @@ import {
   setMyAppPinned,
   type InstalledApp,
 } from "@/lib/apps/actions";
+import { fitPinnedApps } from "@/lib/apps/menu-bar-fit";
 import { usePreferences } from "@/components/preferences-context";
 import { useListReorder } from "@/lib/dnd/use-list-reorder";
 import AppsMoreMenu from "@/components/apps/apps-more-menu";
@@ -26,31 +27,6 @@ import { cn } from "@/lib/utils";
 const BAR_GAP_PX = 2; // matches Tailwind gap-0.5 between bar items
 const OUTER_GAP_PX = 4; // matches Tailwind gap-1 between the Apps button and bar
 const DIVIDER_PX = 1; // the w-px rule separating system nav from the app strip
-
-function computeVisibleCount(
-  widths: number[],
-  available: number,
-  moreWidth: number,
-  gap: number,
-): number {
-  if (widths.length === 0) return 0;
-  if (!Number.isFinite(available) || available <= 0) return widths.length;
-  const totalWithGaps =
-    widths.reduce((s, w) => s + w, 0) + Math.max(0, widths.length - 1) * gap;
-  if (totalWithGaps <= available) return widths.length;
-
-  const cap = available - moreWidth - gap;
-  if (cap <= 0) return 0;
-  let used = 0;
-  let k = 0;
-  for (let i = 0; i < widths.length; i++) {
-    const next = used + (k > 0 ? gap : 0) + widths[i];
-    if (next > cap) break;
-    used = next;
-    k++;
-  }
-  return k;
-}
 
 export default function AppsDropdown() {
   const pathname = usePathname();
@@ -235,7 +211,7 @@ export default function AppsDropdown() {
       ? Number.POSITIVE_INFINITY
       : Math.max(0, containerWidth - appsBtnWidth - OUTER_GAP_PX - dividerCost);
 
-  const liveK = computeVisibleCount(
+  const { count: liveK, more: roomForMore } = fitPinnedApps(
     itemWidths,
     availableForBar,
     moreWidth,
@@ -249,7 +225,7 @@ export default function AppsDropdown() {
 
   const visibleApps = pinnedApps.slice(0, K);
   const overflowApps = pinnedApps.slice(K);
-  const showMore = overflowApps.length > 0;
+  const showMore = overflowApps.length > 0 && (dragging || roomForMore);
 
   const itemClass = `flex min-w-0 items-center rounded-md py-1 text-xs font-medium transition-colors ${
     iconOnly ? "px-1.5" : "gap-1.5 px-2"
@@ -263,13 +239,16 @@ export default function AppsDropdown() {
       : "text-brand-foreground/70 hover:bg-brand-foreground/10 hover:text-brand-foreground";
 
   return (
-    <div ref={containerRef} className="flex min-w-0 flex-1 items-center gap-1">
+    // Never narrower than the Apps icon, so the install's name gives way first.
+    <div ref={containerRef} className="flex min-w-8 flex-1 items-center gap-1">
       {/* Apps dropdown — always present, immediately right of Dashboard.
           Lists every installed app with a pin toggle, plus App Manager. */}
-      <div className="relative shrink-0" ref={dropdownRef}>
+      <div className="shrink-0 sm:relative" ref={dropdownRef}>
         <button
           ref={appsBtnRef}
           onClick={() => setDropdownOpen(!dropdownOpen)}
+          aria-label="Apps"
+          title="Apps"
           className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-brand-foreground transition-colors hover:bg-brand-foreground/10"
         >
           <LayoutGrid className="h-4 w-4" />
@@ -281,7 +260,8 @@ export default function AppsDropdown() {
             className={cn(
               "mix-popover",
               CARD_SURFACE,
-              "absolute left-0 top-full z-50 mt-1 w-64 py-1 shadow-lg",
+              // On a phone it hangs from the bar, not the button, which would put it past the edge.
+              "absolute left-4 top-full z-50 mt-1 w-64 py-1 shadow-lg sm:left-0",
             )}
           >
             {dropdownApps.length > 0 ? (
@@ -347,7 +327,7 @@ export default function AppsDropdown() {
       {/* Separates the two permanent system entries (Dashboard, Apps) from the
           pinned apps. Width is accounted for in availableForBar — change
           DIVIDER_PX with it. */}
-      {pinnedApps.length > 0 && (
+      {(visibleApps.length > 0 || showMore) && (
         <span
           aria-hidden="true"
           className="h-4 w-px shrink-0 bg-brand-foreground/15"
@@ -357,35 +337,34 @@ export default function AppsDropdown() {
       {/* Pinned apps — inline in the bar, reorderable, overflow into More. */}
       <div className="relative flex min-w-0 items-center gap-0.5">
         {/* Hidden measurement layer: all pinned items + a More placeholder.
-            Source of width truth for the overflow math. */}
-        <div
-          ref={measureRef}
-          aria-hidden="true"
-          className="pointer-events-none invisible absolute left-0 top-0 flex items-center gap-0.5"
-        >
-          {pinnedApps.map((app) => (
+            Source of width truth for the overflow math. It's as wide as all of
+            them, in a box that clips it, or the page would scroll sideways. */}
+        <div aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 h-0 w-0 overflow-hidden">
+          <div ref={measureRef} className="flex w-max items-center gap-0.5">
+            {pinnedApps.map((app) => (
+              <span
+                key={`measure-${app.slug}`}
+                data-measure-item
+                className={itemClass}
+              >
+                <LucideIcon name={app.icon} className="h-3.5 w-3.5 shrink-0" />
+                {!iconOnly && <span>{app.name}</span>}
+              </span>
+            ))}
             <span
-              key={`measure-${app.slug}`}
-              data-measure-item
-              className={itemClass}
+              data-measure-more
+              className={`${itemClass} ${itemColors(false)}`}
             >
-              <LucideIcon name={app.icon} className="h-3.5 w-3.5 shrink-0" />
-              {!iconOnly && <span>{app.name}</span>}
+              {iconOnly ? (
+                <MoreHorizontal className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <>
+                  <span>More</span>
+                  <ChevronDown className="h-3 w-3" />
+                </>
+              )}
             </span>
-          ))}
-          <span
-            data-measure-more
-            className={`${itemClass} ${itemColors(false)}`}
-          >
-            {iconOnly ? (
-              <MoreHorizontal className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <>
-                <span>More</span>
-                <ChevronDown className="h-3 w-3" />
-              </>
-            )}
-          </span>
+          </div>
         </div>
 
         {visibleApps.map((app, i) => {
