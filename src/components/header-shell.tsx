@@ -13,9 +13,11 @@ import type { BrandLogo } from "@/lib/branding/types";
 export default function HeaderShell({
   logo,
   name,
+  legalLinks,
 }: {
   logo: BrandLogo | null;
   name: string;
+  legalLinks: boolean;
 }) {
   const { menuBar } = usePreferences();
   const { phase } = useTour();
@@ -28,7 +30,7 @@ export default function HeaderShell({
   const visible = !hidden || peek;
 
   if (!hidden) {
-    return <Header logo={logo} name={name} />;
+    return <Header logo={logo} name={name} legalLinks={legalLinks} />;
   }
 
   return (
@@ -45,7 +47,7 @@ export default function HeaderShell({
         onMouseEnter={() => setPeek(true)}
         onMouseLeave={() => setPeek(false)}
       >
-        <Header logo={logo} name={name} />
+        <Header logo={logo} name={name} legalLinks={legalLinks} />
       </div>
     </>
   );

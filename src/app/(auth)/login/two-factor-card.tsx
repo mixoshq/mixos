@@ -6,6 +6,7 @@
 
 import { useActionState, useState } from "react";
 import { cn } from "@/lib/utils";
+import LegalLinks from "@/components/legal/legal-links";
 import LoginLockup from "@/components/login-lockup";
 import type { BrandLogo } from "@/lib/branding/types";
 import type { PendingTwoFactor } from "@/lib/auth/two-factor/sign-in";
@@ -26,10 +27,13 @@ export default function TwoFactorCard({
   logo,
   name,
   pending,
+  legalLinks = false,
 }: {
   logo: BrandLogo | null;
   name: string;
   pending: PendingTwoFactor;
+  /** Link to the Privacy Policy and Terms of Service: they're published. */
+  legalLinks?: boolean;
 }) {
   const [state, formAction, submitting] = useActionState(signInWithTwoFactor, INITIAL);
   const [seenAttempt, setSeenAttempt] = useState(state.attempt);
@@ -42,7 +46,7 @@ export default function TwoFactorCard({
   const enrolling = pending.mode === "enroll";
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-brand px-4">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-brand px-4 py-12">
       <div
         className={cn("relative w-full max-w-sm p-8 text-center", shaking && "login-shake")}
         onAnimationEnd={() => setShaking(false)}
@@ -134,6 +138,12 @@ export default function TwoFactorCard({
           </div>
         </div>
       </div>
+      {/* Out of the flow, so the card, and the mark the welcome tour picks up, stay where they are. */}
+      {legalLinks && (
+        <LegalLinks
+          className={cn("absolute inset-x-4 bottom-4 text-white/60 transition-opacity duration-300", faded)}
+        />
+      )}
     </div>
   );
 }

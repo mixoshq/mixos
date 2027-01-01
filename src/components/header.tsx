@@ -26,13 +26,17 @@ import { CARD_SURFACE } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { fitLogo, MENU_BAR_LOGO_BOX } from "@/lib/branding/fit";
 import type { BrandLogo } from "@/lib/branding/types";
+import { LEGAL_PAGES, LEGAL_PAGE_TITLES } from "@/lib/legal/types";
 
 export default function Header({
   logo,
   name,
+  legalLinks,
 }: {
   logo: BrandLogo | null;
   name: string;
+  /** The Privacy Policy and Terms of Service are published: link to them. */
+  legalLinks: boolean;
 }) {
   const mark = logo ? fitLogo(logo, MENU_BAR_LOGO_BOX) : null;
   const { data: session, status } = useSession();
@@ -253,6 +257,23 @@ export default function Header({
                 <LogOut className="h-4 w-4" />
                 Sign Out
               </button>
+              {legalLinks && (
+                <>
+                  <div className="my-1 border-t border-border" />
+                  <div className="flex flex-wrap gap-x-3 px-3 py-1.5 text-xs text-muted-foreground">
+                    {LEGAL_PAGES.map((page) => (
+                      <Link
+                        key={page}
+                        href={`/${page}`}
+                        onClick={() => setMenuOpen(false)}
+                        className="hover:text-foreground hover:underline"
+                      >
+                        {LEGAL_PAGE_TITLES[page]}
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

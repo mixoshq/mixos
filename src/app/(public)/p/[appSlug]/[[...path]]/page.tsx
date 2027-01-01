@@ -12,6 +12,7 @@ import { isAppUnlocked } from "@/lib/apps/public-access";
 import { hasAppPassword } from "@/lib/apps/app-password-store";
 import AppUpdating from "@/components/apps/app-updating";
 import PasswordGate from "@/components/apps/password-gate";
+import { legalPagesPublished } from "@/lib/legal/server";
 import { CARD_SHELL } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -92,6 +93,7 @@ export default async function PublicAppPage({ params }: Props) {
           appName={manifest.name}
           appSlug={appSlug}
           returnTo={returnTo}
+          legalLinks={await legalPagesPublished()}
         />
       );
     }

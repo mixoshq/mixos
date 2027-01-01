@@ -12,6 +12,9 @@ apps/my-app/
   branding/         # Marks for the brand hooks, declared in app.json (optional)
   README.md         # Long-form description, published on the public listing (optional)
   release-notes.json # One line per change, for the people who use the app (optional)
+  legal/            # The app's sections of the Privacy Policy and Terms of Service (optional)
+    privacy.md
+    terms.md
   pages/
     Main.tsx        # Root page at /apps/my-app
     settings/
@@ -80,6 +83,28 @@ Writing one:
 - **For that person, not a developer:** what changed for them, in plain words, with no file, route or function names.
 - **The oldest note is the first release,** and says what the app does: `First release: …`.
 - **Once merged, a note stays as it is,** except to fix a typo the same day. A note is remembered as seen by its text, so an edited note is new again to everyone who had seen it.
+
+### Legal sections (legal/privacy.md, legal/terms.md)
+
+An install has a public Privacy Policy at `/privacy` and Terms of Service at `/terms`. An admin writes and publishes the main text under Admin > Configuration, and each app and connector can add a section to either page, because only its author knows what it reads, keeps and sends. While the app is active, its section shows under the main text, headed with the `name` in `app.json`. Turn the app off and the section goes.
+
+Write one when the app handles personal information: what someone enters or uploads, what it reads from an account they connect, or what it sends to an outside service, an AI model included. Say, in plain words and for the person whose data it is:
+
+- what the app collects or reads, and why;
+- what it stores, and for how long;
+- who it sends it to, and what for;
+- how someone deletes it.
+
+Use `terms.md` for what a person must agree to or know before they rely on the app, such as that it drafts text they have to check. Leave out what the main text already covers, and the organization's name, which you can't know: write "this app". Every statement has to be true of the code, so change the section in the same pull request as the behaviour.
+
+Both files are optional Markdown, up to 32 KB each. The build and a Registry install refuse a file with:
+
+| Refused | Why |
+| --- | --- |
+| A heading above `###` | The page writes the section's own heading, so no section can pass for another's |
+| An HTML tag | It would be dropped when the page is drawn, and the text would lose it |
+| An image | It is a request to someone else's server, from the page that says who gets a visitor's data |
+| Nothing in it | Delete the file instead |
 
 ## App Manifest (app.json)
 

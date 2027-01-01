@@ -9,6 +9,7 @@ connectors/my-service-3f9a2c1b/
   connector.json    # Metadata, credential fields, setup guide
   README.md         # Optional — long-form description for the catalogue listing
   release-notes.json # Optional — one line per change, for the people it reaches
+  legal/            # Optional — privacy.md and terms.md, its sections of the public legal pages
   index.ts          # Implementation class
   assets/           # icon.png and anything else the manifest names.
     icon.png        # Required. Square, >= 512x512. Copied to public/connector-assets/my-service-3f9a2c1b/
@@ -356,6 +357,28 @@ developer: what the connector can now do, and anything they must do, such as
 allowing changes or connecting again for a new scope. The rules are an app's,
 in full:
 [Release notes](../apps/architecture.md#release-notes-release-notesjson).
+
+## Legal sections
+
+`legal/privacy.md` and `legal/terms.md` are the connector's sections of the
+install's public Privacy Policy (`/privacy`) and Terms of Service (`/terms`).
+They show, headed with the connector's `displayName`, while the connector is
+switched on and has credentials saved, shared or an app's own. Both are
+optional.
+
+Say what the connector itself does: what it can read or change in the
+provider's account, what it stores (the permission a person gives it,
+encrypted), and how they take that back. What an app then does with the data is
+that app's section to say.
+
+Some providers have rules for what the page says. Google's
+[API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy)
+asks a privacy policy to document how the app gets, uses, stores and shares
+Google data, and holds restricted scopes, such as reading Gmail, to its Limited
+Use requirements. Say that the use follows them, and only if it does.
+
+The rules for the files, and how to write one, are an app's:
+[Legal sections](../apps/architecture.md#legal-sections-legalprivacymd-legaltermsmd).
 
 ## Changing data
 

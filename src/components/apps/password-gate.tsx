@@ -6,6 +6,7 @@
 
 import { useActionState } from "react";
 import { unlockApp, type UnlockState } from "@/app/(public)/unlock-action";
+import LegalLinks from "@/components/legal/legal-links";
 import { CARD_SHELL } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -15,17 +16,20 @@ interface PasswordGateProps {
   appName: string;
   appSlug: string;
   returnTo: string;
+  /** Link to the Privacy Policy and Terms of Service: they're published. */
+  legalLinks?: boolean;
 }
 
 export default function PasswordGate({
   appName,
   appSlug,
   returnTo,
+  legalLinks = false,
 }: PasswordGateProps) {
   const [state, formAction, pending] = useActionState(unlockApp, INITIAL);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted px-4">
+    <div className="relative flex min-h-screen items-center justify-center bg-muted px-4 py-12">
       <div className={cn(CARD_SHELL, "w-full max-w-sm p-5")}>
         <h1 className="text-lg font-semibold text-card-foreground">
           {appName}
@@ -74,6 +78,7 @@ export default function PasswordGate({
           </button>
         </form>
       </div>
+      {legalLinks && <LegalLinks className="absolute inset-x-4 bottom-4 text-muted-foreground" />}
     </div>
   );
 }

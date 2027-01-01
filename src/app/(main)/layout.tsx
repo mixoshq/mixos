@@ -13,6 +13,7 @@ import {
   getMenuBarLogo,
 } from "@/lib/branding/resolve";
 import { requireReadOnlySession } from "@/lib/auth/session";
+import { legalPagesPublished } from "@/lib/legal/server";
 import { onboardingCompletedAtFor } from "@/lib/onboarding/completed";
 import { TourProvider } from "@/components/onboarding/tour-context";
 import WelcomeTour from "@/components/onboarding/welcome-tour";
@@ -40,10 +41,11 @@ export default async function MainLayout({
   // — and the app filters that may change it are server code. The session is
   // resolved once, for the tour's stamp and the release banner, which would
   // each cost a read of the user's row otherwise.
-  const [session, name, menuBarLogo] = await Promise.all([
+  const [session, name, menuBarLogo, legalLinks] = await Promise.all([
     requireReadOnlySession(),
     getBrandName(),
     getMenuBarLogo(),
+    legalPagesPublished(),
   ]);
   // Search settings with the session, so the menu bar's search icon is right
   // on the first paint.
@@ -66,7 +68,7 @@ export default async function MainLayout({
               <div className="flex h-screen flex-col">
                 {/* In the column, not over it: the menu bar and the page start after it, so nothing overlaps. */}
                 <ReleaseBanner isAdmin={session.user.isAdmin} userId={session.user.id} />
-                <HeaderShell logo={menuBarLogo} name={name} />
+                <HeaderShell logo={menuBarLogo} name={name} legalLinks={legalLinks} />
                 <main className="flex-1 overflow-auto bg-muted">{children}</main>
               </div>
               <WelcomeTour branding={{ name, menuBarLogo, loginLogo }} />
