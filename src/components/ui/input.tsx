@@ -35,17 +35,36 @@ const CONTROL = cn(
   // token here was quietly opting the one border that carries information out
   // of the only check that covers it.
   "w-full rounded-md border border-input bg-background px-3 text-sm text-foreground",
+  // 16px on a touch screen: iOS Safari zooms the page in when a field under
+  // 16px takes focus, and leaves it zoomed after. With a mouse, 14px.
+  "pointer-coarse:text-base",
   "placeholder:text-muted-foreground",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   "disabled:cursor-not-allowed disabled:opacity-50",
   "aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive",
 );
 
+/**
+ * A file input is the browser's own button and "No file chosen" side by side,
+ * which it sets at the top of a fixed-height box. The button fills the box
+ * instead, drawn as ours, and the text centres beside it.
+ */
+const FILE = cn(
+  "cursor-pointer py-1 pl-1 text-muted-foreground",
+  "file:mr-3 file:h-full file:cursor-pointer file:rounded file:border-0 file:bg-secondary file:px-3 file:text-sm file:font-medium file:text-secondary-foreground",
+);
+
 export const Input = forwardRef<
   HTMLInputElement,
   InputHTMLAttributes<HTMLInputElement>
 >(function Input({ className, ...rest }, ref) {
-  return <input ref={ref} className={cn(CONTROL, "h-10", className)} {...rest} />;
+  return (
+    <input
+      ref={ref}
+      className={cn(CONTROL, "h-10", rest.type === "file" && FILE, className)}
+      {...rest}
+    />
+  );
 });
 
 export const Textarea = forwardRef<
@@ -121,7 +140,10 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
         <input
           ref={ref}
           type="checkbox"
-          className="mt-0.5 h-4 w-4 rounded border-border text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          // `accent-primary`: a native checkbox takes its colour from
+          // `accent-color` and ignores a text colour. `shrink-0`, or a long
+          // label squeezes the box.
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           {...rest}
         />
         <span>
@@ -156,7 +178,14 @@ export const Switch = forwardRef<HTMLInputElement, CheckboxProps>(
           ref={ref}
           type="checkbox"
           role="switch"
-          className="h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-muted transition-colors checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          // The knob is `::before`, so on and off differ by position and not by
+          // colour alone. The border is `--input`, the token a control's edge
+          // uses: without it an off switch on a card all but disappears.
+          className={cn(
+            "relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border border-input bg-muted transition-colors checked:border-primary checked:bg-primary",
+            "before:absolute before:left-[3px] before:top-[3px] before:h-4 before:w-4 before:rounded-full before:bg-muted-foreground before:transition-transform before:content-[''] checked:before:translate-x-5 checked:before:bg-primary-foreground",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+          )}
           {...rest}
         />
       </label>
