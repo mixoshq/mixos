@@ -6,6 +6,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { cn } from "@/lib/utils";
+import LegalLinks from "@/components/legal/legal-links";
 import LoginLockup from "@/components/login-lockup";
 import type { BrandLogo } from "@/lib/branding/types";
 import CredentialsFields from "./credentials-fields";
@@ -49,12 +50,15 @@ export default function LoginCard({
   name,
   options,
   notice = null,
+  legalLinks = false,
 }: {
   logo: BrandLogo | null;
   name: string;
   options: LoginOption[];
   /** A provider sign-in that came back refused, in the page's own words. */
   notice?: string | null;
+  /** Link to the Privacy Policy and Terms of Service: they're published. */
+  legalLinks?: boolean;
 }) {
   const [state, formAction, credentialsPending] = useActionState(
     signInWithCredentials,
@@ -80,7 +84,7 @@ export default function LoginCard({
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-brand px-4">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-brand px-4 py-12">
       <div
         className={cn(
           "relative w-full max-w-sm p-8 text-center",
@@ -134,6 +138,12 @@ export default function LoginCard({
           </div>
         </div>
       </div>
+      {/* Out of the flow, so the card, and the mark the welcome tour picks up, stay where they are. */}
+      {legalLinks && (
+        <LegalLinks
+          className={cn("absolute inset-x-4 bottom-4 text-white/60 transition-opacity duration-300", faded)}
+        />
+      )}
     </div>
   );
 }

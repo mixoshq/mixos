@@ -1885,7 +1885,7 @@ operator needs to be able to see what a model has been reading.
 ## 18. The Unauthenticated Surface
 
 `src/proxy.ts` redirects to `/login` when no session cookie is present, except on
-`PUBLIC_ROUTE_PREFIXES`. That list is **twelve entries**, and each one is a
+`PUBLIC_ROUTE_PREFIXES`. That list is **fourteen entries**, and each one is a
 place where "no cookie" is the expected state and the route's own gate is the
 real control. Listing them here because the proxy is the wrong place to look for
 that control, and a reader who assumes a cookie check happened will misread every
@@ -1894,6 +1894,7 @@ one of these.
 | Prefix | Real gate |
 |---|---|
 | `/login`, `/api/auth` | the sign-in flow itself, with one per-IP limit on password attempts (§6) |
+| `/privacy`, `/terms` | none needed: the Privacy Policy and Terms of Service, the same to everyone, read no session. Each is a 404 until an admin publishes them (`src/lib/legal/server.ts`). Once published they name each app and connector that is on and adds a section |
 | `/api/health` | none — see below |
 | `/manifest.webmanifest` | none; static |
 | `/p` | the public page route (`src/lib/apps/public-page.ts`): the page's own `pageVisibility`, the app gate (§3.1), and the unlock cookie for a `password` page |

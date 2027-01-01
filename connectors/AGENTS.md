@@ -85,6 +85,10 @@ Hard rules:
 
 22. **Every JSON file starts with `$schema`, which says which shape it is.** `connector.json` starts `"$schema": "https://mixos.org/schemas/connector/v1.json"`, and `release-notes.json` `"$schema": "https://mixos.org/schemas/release-notes/v1.json"`. The build and a Registry install refuse a file without it, or naming a version this MixOS doesn't read: a newer one needs a newer MixOS, and an older one is a shape it no longer reads. Start from `npm run new`, whose template carries both; the pre-commit hook adds `$schema` to a manifest that has none, and `registryId` when the folder already ends in an id, and never changes either once set. `.registry.json` carries one too, written by install. mixos.org sets each release's minimum MixOS version from it. See [`$schema`](../docs/apps/architecture.md#schema-which-shape-a-file-is).
 
+## Legal sections
+
+23. **A connector that reads or changes a person's account says so in `legal/privacy.md`.** It is the connector's section of the install's public Privacy Policy, shown while the connector is on and set up; `legal/terms.md` is the same for the Terms of Service. Say what the connector can reach, what it stores and how someone takes its permission back, and any statement the provider requires, such as Google's Limited Use one. What an app does with the data is the app's section to say. Markdown with no heading above `###`, no HTML and no image, at most 32 KB, and the build checks it. See [Legal sections](../docs/connectors/architecture.md#legal-sections).
+
 Authoritative types: [`src/lib/connectors/types.ts`](../src/lib/connectors/types.ts). Starting point: [`connectors/_template/`](_template/).
 
 ---

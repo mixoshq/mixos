@@ -2,6 +2,10 @@
   "$schema": "https://mixos.org/schemas/release-notes/v1.json",
   "notes": [
     {
+      "date": "2027-01-01",
+      "note": "Publish a Privacy Policy and Terms of Service for your install: an admin fills them in under Admin › Configuration, each app and connector can add its own section, and the sign-in page links to both."
+    },
+    {
       "date": "2026-12-06",
       "note": "What's new has Mark all as read at the top while any note is new: one click clears every dot."
     },

@@ -31,6 +31,22 @@ account's password and makes it an admin. With Docker Compose, that's
 `npm run seed-admin` does the same, and reads your `.env.local` as well as its
 environment.
 
+## Publish a Privacy Policy and Terms of Service
+
+MixOS can serve both, at `/privacy` and `/terms` on your address. Some services
+ask for them: Google does before it approves an app that signs people in or
+reads their Gmail.
+
+Go to Admin > Configuration > Legal pages. Enter your organization, a contact
+email and the date they take effect, read both texts, change what isn't true
+for you, and press **Publish**. They are a starting point, not legal advice.
+Until you publish, both addresses answer 404 and nothing links to them. After,
+the sign-in page and the account menu do.
+
+Under your text, each app and connector that is on can add a section about what
+it does with people's data. You see which ones do on the same page, and so can
+anyone who reads the pages.
+
 ## Which build is running
 
 The admin pages show the MixOS version and the commit the deployment was built

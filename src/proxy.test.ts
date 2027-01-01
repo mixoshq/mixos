@@ -21,7 +21,7 @@ import {
   type ProxyMatcher,
 } from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
-import { config } from "./proxy";
+import { config, isPublic } from "./proxy";
 
 // What `next build` compiles `config.matcher` with. The module exports it, and
 // its type declarations leave it out.
@@ -77,6 +77,16 @@ test("pages and every other API route stay under the proxy", () => {
     "/.well-known/oauth-protected-resource",
   ]) {
     assert.equal(proxyRuns(path), true, path);
+  }
+});
+
+test("the legal pages need no session, and nothing that only starts like them is let through", () => {
+  for (const path of ["/privacy", "/terms"]) {
+    assert.equal(isPublic(path), true, path);
+    assert.equal(proxyRuns(path), true, `${path} gets the maintenance response and the CSP`);
+  }
+  for (const path of ["/privacy-settings", "/termsheet", "/admin/terms", "/account/privacy"]) {
+    assert.equal(isPublic(path), false, path);
   }
 });
 

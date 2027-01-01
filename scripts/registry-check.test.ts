@@ -600,6 +600,23 @@ describe("checkStaged", () => {
     assert.match(themeProblem, /^themes\/plain-9c0d1e2f\/release-notes\.json is not valid JSON/);
   });
 
+  test("an app's and a connector's legal sections are checked as they are staged", async () => {
+    const app = (text: string) => stage("x-0a1b2c3d", { "app.json": '{"$schema":"https://mixos.org/schemas/app/v1.json","registryId":"x-0a1b2c3d","name":"X"}', "legal/privacy.md": text });
+    assert.deepEqual((await checkStaged("app", app("X keeps your notes.\n\n### Deleting them\n\nDelete a note and it is gone."), none())).problems, []);
+    const [appProblem] = (await checkStaged("app", app("# Our policy"), none())).problems;
+    assert.match(appProblem, /^apps\/x-0a1b2c3d\/legal\/privacy\.md failed validation[\s\S]*line 1 is a heading above "###"/);
+
+    const connector = (text: string) => {
+      const dir = stageConnector("crm-5e6f7a8b");
+      fs.mkdirSync(path.join(dir, "legal"));
+      fs.writeFileSync(path.join(dir, "legal", "terms.md"), text);
+      return dir;
+    };
+    assert.deepEqual((await checkStaged("connector", connector("CRM's own terms apply."), registered())).problems, []);
+    const [connectorProblem] = (await checkStaged("connector", connector(""), registered())).problems;
+    assert.match(connectorProblem, /^connectors\/crm-5e6f7a8b: legal\/terms\.md is empty/);
+  });
+
   test("a route is read from its source: a bare handler is refused, and options it cannot read wait for registration", async () => {
     const bare = await checkStaged(
       "app",

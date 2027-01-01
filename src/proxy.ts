@@ -38,6 +38,11 @@ import { appMaintenanceGate, maintenanceGate } from "@/lib/platform/maintenance-
 
 const PUBLIC_ROUTE_PREFIXES = [
   "/login",
+  // The Privacy Policy and Terms of Service: for visitors, and for a service
+  // such as Google that fetches them to review an OAuth app. Each answers 404
+  // until an admin publishes them (src/lib/legal/server.ts).
+  "/privacy",
+  "/terms",
   "/api/auth",
   "/api/health",
   "/manifest.webmanifest",
@@ -93,7 +98,7 @@ const PUBLIC_ROUTE_PREFIXES = [
   "/api/well-known",
 ];
 
-function isPublic(pathname: string): boolean {
+export function isPublic(pathname: string): boolean {
   return PUBLIC_ROUTE_PREFIXES.some(
     (p) =>
       pathname === p ||
