@@ -224,7 +224,7 @@ export default function ReleaseNotesMenu() {
   const label = unseen > 0 ? `Release notes, ${unseen} new` : "Release notes";
 
   return (
-    <div className="relative" ref={rootRef}>
+    <div className="sm:relative" ref={rootRef}>
       <button
         ref={buttonRef}
         type="button"
@@ -257,8 +257,9 @@ export default function ReleaseNotesMenu() {
           className={cn(
             "mix-popover",
             CARD_SURFACE,
-            // overflow-hidden rounds the header's fill into the panel's corners.
-            "absolute right-0 top-full z-50 mt-1 flex w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden shadow-lg outline-none",
+            // overflow-hidden rounds the header's fill into the panel's corners. On a
+            // phone it hangs from the bar, not the button, which would cut off its left.
+            "absolute right-4 top-full z-50 mt-1 flex w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden shadow-lg outline-none sm:right-0",
           )}
         >
           {/* The menu bar's own colours, so the panel reads as coming from it. */}

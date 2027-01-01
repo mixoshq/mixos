@@ -108,8 +108,8 @@ export default function Header({
   return (
     <header
       data-tour="menu-bar"
-      className="mix-menubar flex h-10 shrink-0 items-center justify-between border-b border-border bg-brand px-4">
-      <div className="flex min-w-0 flex-1 items-center gap-4">
+      className="mix-menubar relative flex h-10 shrink-0 items-center justify-between border-b border-border bg-brand px-4">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
         {/*
           The bar is only h-10, so the mark and wordmark run leading-none to
           fit. The name is filterable and may be up to 40 characters, so it
@@ -118,7 +118,7 @@ export default function Header({
         <Link
           href="/"
           data-tour="menu-bar-logo"
-          className="flex min-w-0 max-w-[50%] shrink-0 items-center gap-2 leading-none"
+          className="flex min-w-0 max-w-[50%] items-center gap-2 leading-none"
         >
           {mark && (
             <Image
@@ -153,6 +153,7 @@ export default function Header({
         <Link
           href="/"
           title="Dashboard"
+          aria-label="Dashboard"
           // Marked while it's the page, as the bar marks the open app
           // (src/components/apps/apps-dropdown.tsx's itemColors).
           aria-current={pathname === "/" ? "page" : undefined}
@@ -166,20 +167,21 @@ export default function Header({
           )}
         >
           <Gauge className="h-4 w-4" />
-          <span className="text-sm font-medium">Dashboard</span>
+          {/* The icon alone on a phone, as Apps does beside it: the bar has no room for both words. */}
+          <span className="hidden text-sm font-medium sm:inline">Dashboard</span>
         </Link>
 
         <AppsDropdown />
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         {/* Search first, then the gift: what changed lately, and nothing at all when nothing has. */}
         <SearchButton />
         <ReleaseNotesMenu />
         <div className="relative" ref={menuRef}>
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-brand-foreground transition-colors hover:bg-brand-foreground/10"
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-brand-foreground transition-colors hover:bg-brand-foreground/10 sm:px-3"
           >
             {status === "authenticated" && user && (
               <span className="hidden text-sm text-brand-foreground/70 sm:inline">
