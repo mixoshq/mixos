@@ -2,6 +2,10 @@
   "$schema": "https://mixos.org/schemas/release-notes/v1.json",
   "notes": [
     {
+      "date": "2027-01-01",
+      "note": "Form fields are easier to read and use: on/off switches have a knob, tick boxes take your theme's colour, file pickers match the other fields, and phones no longer zoom in when you tap a field."
+    },
+    {
       "date": "2026-12-06",
       "note": "What's new has Mark all as read at the top while any note is new: one click clears every dot."
     },
