@@ -2,6 +2,10 @@
   "$schema": "https://mixos.org/schemas/release-notes/v1.json",
   "notes": [
     {
+      "date": "2027-01-02",
+      "note": "Publish a public home page at /home that says what your site is for: an admin writes a headline and introduction under Admin › Configuration, and your apps can describe themselves below. Services such as Google ask for one."
+    },
+    {
       "date": "2027-01-01",
       "note": "On a phone, the menu bar's icons no longer overlap, and its Apps and What's new menus stay on the screen."
     },

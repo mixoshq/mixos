@@ -6,12 +6,14 @@ import AdminsOnly from "@/components/admin/admins-only";
 import AuthenticationSettings, {
   type AuthenticationView,
 } from "@/components/admin/configuration/authentication-settings";
+import HomeSettingsSection from "@/components/admin/configuration/home-settings";
 import LegalSettingsSection from "@/components/admin/configuration/legal-settings";
 import { adminForPage } from "@/lib/apps/access";
 import { signInOptions, twoFactorProviders } from "@/lib/auth/providers";
 import { requireReadOnlySession } from "@/lib/auth/session";
 import { adminSignInAccess, readAuthSettings } from "@/lib/auth/settings-store";
 import { hasFactor } from "@/lib/auth/two-factor/store";
+import { homeContributors, readHomeSettings } from "@/lib/home/server";
 import { legalContributors, readLegalSettings } from "@/lib/legal/server";
 
 export const dynamic = "force-dynamic";
@@ -20,19 +22,21 @@ export const dynamic = "force-dynamic";
  * Admin > Configuration: how this install behaves, as one admin decides it for
  * everyone. Authentication: which ways to sign in are offered and in what
  * order, who gets an account by signing in with a provider, and who must use a
- * second factor. Legal pages: the public Privacy Policy and Terms of Service.
+ * second factor. Home page: what a visitor can read at /home. Legal pages: the public Privacy Policy and Terms of Service.
  */
 export default async function ConfigurationPage() {
   const session = await requireReadOnlySession();
   const admin = await adminForPage(session);
   if (!admin) return <AdminsOnly />;
 
-  const [options, settings, admins, factors, selfEnrolled, legal, contributors] = await Promise.all([
+  const [options, settings, admins, factors, selfEnrolled, home, describedApps, legal, contributors] = await Promise.all([
     signInOptions(),
     readAuthSettings(),
     adminSignInAccess(),
     twoFactorProviders(),
     hasFactor(admin.id),
+    readHomeSettings(),
+    homeContributors(),
     readLegalSettings(),
     legalContributors(),
   ]);
@@ -62,6 +66,9 @@ export default async function ConfigurationPage() {
       </p>
       <div className="mt-6 space-y-10">
         <AuthenticationSettings view={view} />
+        <HomeSettingsSection
+          view={{ settings: home, contributors: describedApps, legalPublished: legal.published }}
+        />
         <LegalSettingsSection
           view={{ settings: legal, contributors, today: new Date().toISOString().slice(0, 10) }}
         />

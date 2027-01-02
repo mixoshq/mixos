@@ -47,6 +47,18 @@ Under your text, each app and connector that is on can add a section about what
 it does with people's data. You see which ones do on the same page, and so can
 anyone who reads the pages.
 
+## Publish a home page
+
+A visitor with no account sees only the sign-in page. To say what your site is
+for, publish a public page at `/home`. Google asks for one before it approves an
+app: a home page that is only a sign-in form is refused.
+
+Go to Admin > Configuration > Home page, write a headline and a sentence or two
+of introduction, and press **Publish**. Each active app that describes itself
+adds its own part below. The page shows your theme's name and logo, and links to
+your Privacy Policy once that is published. Until you publish, `/home` answers
+404. Your own address, `/`, still opens the sign-in page or the dashboard.
+
 ## Which build is running
 
 The admin pages show the MixOS version and the commit the deployment was built

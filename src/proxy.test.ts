@@ -80,12 +80,12 @@ test("pages and every other API route stay under the proxy", () => {
   }
 });
 
-test("the legal pages need no session, and nothing that only starts like them is let through", () => {
-  for (const path of ["/privacy", "/terms"]) {
+test("the home and legal pages need no session, and nothing that only starts like them is let through", () => {
+  for (const path of ["/home", "/privacy", "/terms"]) {
     assert.equal(isPublic(path), true, path);
     assert.equal(proxyRuns(path), true, `${path} gets the maintenance response and the CSP`);
   }
-  for (const path of ["/privacy-settings", "/termsheet", "/admin/terms", "/account/privacy"]) {
+  for (const path of ["/homepage", "/privacy-settings", "/termsheet", "/admin/terms", "/account/privacy"]) {
     assert.equal(isPublic(path), false, path);
   }
 });

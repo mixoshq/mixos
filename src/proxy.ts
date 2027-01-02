@@ -43,6 +43,9 @@ const PUBLIC_ROUTE_PREFIXES = [
   // until an admin publishes them (src/lib/legal/server.ts).
   "/privacy",
   "/terms",
+  // The home page, for the same readers: a 404 until an admin publishes it
+  // (src/lib/home/server.ts).
+  "/home",
   "/api/auth",
   "/api/health",
   "/manifest.webmanifest",

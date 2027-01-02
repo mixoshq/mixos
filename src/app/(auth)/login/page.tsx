@@ -6,6 +6,7 @@ import { getBrandName, getLoginLogo } from "@/lib/branding/resolve";
 import { offeredSignInOptions, PASSWORD_PROVIDER, type SignInOption } from "@/lib/auth/providers";
 import { pendingTwoFactor } from "@/lib/auth/two-factor/sign-in";
 import { sql } from "@/lib/db/client";
+import { homePagePublished } from "@/lib/home/server";
 import { legalPagesPublished } from "@/lib/legal/server";
 import { maintenanceState } from "@/lib/platform/maintenance";
 import { databaseReadyForSignIn } from "@/lib/platform/sign-in-database";
@@ -49,7 +50,7 @@ export default async function LoginPage({ searchParams }: Props) {
   // renders: its reads fall back when the database can't answer.
   if (!ready) return <DatabaseUnavailableCard logo={loginLogo} name={name} />;
 
-  const legalLinks = await legalPagesPublished();
+  const [legalLinks, homeLink] = await Promise.all([legalPagesPublished(), homePagePublished()]);
 
   // A right password with a second factor to come: the code step.
   const pending = await pendingTwoFactor();
@@ -76,5 +77,5 @@ export default async function LoginPage({ searchParams }: Props) {
       ? "That took too long. Sign in again."
       : signInErrorMessage(params.error, providerLabel);
 
-  return <LoginCard logo={loginLogo} name={name} options={options} notice={notice} legalLinks={legalLinks} />;
+  return <LoginCard logo={loginLogo} name={name} options={options} notice={notice} legalLinks={legalLinks} homeLink={homeLink} />;
 }
