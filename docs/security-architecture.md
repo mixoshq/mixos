@@ -1895,6 +1895,7 @@ one of these.
 |---|---|
 | `/login`, `/api/auth` | the sign-in flow itself, with one per-IP limit on password attempts (§6) |
 | `/privacy`, `/terms` | none needed: the Privacy Policy and Terms of Service, the same to everyone, read no session. Each is a 404 until an admin publishes them (`src/lib/legal/server.ts`). Once published they name each app and connector that is on and adds a section |
+| `/home` | none needed: the home page, the same to everyone, reads no session. A 404 until an admin publishes it (`src/lib/home/server.ts`). Once published it names each active app that describes itself |
 | `/api/health` | none — see below |
 | `/manifest.webmanifest` | none; static |
 | `/p` | the public page route (`src/lib/apps/public-page.ts`): the page's own `pageVisibility`, the app gate (§3.1), and the unlock cookie for a `password` page |

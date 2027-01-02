@@ -12,6 +12,7 @@ apps/my-app/
   branding/         # Marks for the brand hooks, declared in app.json (optional)
   README.md         # Long-form description, published on the public listing (optional)
   release-notes.json # One line per change, for the people who use the app (optional)
+  home.md           # The app's part of the public home page (optional)
   legal/            # The app's sections of the Privacy Policy and Terms of Service (optional)
     privacy.md
     terms.md
@@ -105,6 +106,12 @@ Both files are optional Markdown, up to 32 KB each. The build and a Registry ins
 | An HTML tag | It would be dropped when the page is drawn, and the text would lose it |
 | An image | It is a request to someone else's server, from the page that says who gets a visitor's data |
 | Nothing in it | Delete the file instead |
+
+### Home page section (home.md)
+
+An install can publish a home page at `/home`, for visitors with no account and for services that review it, such as Google. An admin writes its headline and introduction under Admin > Configuration, and each active app with a `home.md` adds a part under them, headed with the `name` and `tagline` in `app.json`.
+
+Write it for someone who has never seen the app: what it does for them, and, if it reads an account they can connect, what it reads and why. Every statement has to be true of the code. Optional Markdown, up to 16 KB, under the same rules as a legal section: no heading above `###`, no HTML, no image.
 
 ## App Manifest (app.json)
 

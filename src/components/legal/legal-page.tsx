@@ -5,6 +5,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Markdown } from "@/components/ui/markdown";
+import { homePagePublished } from "@/lib/home/server";
+import { HOME_PATH } from "@/lib/home/types";
 import { legalPageContent } from "@/lib/legal/server";
 import { LEGAL_PAGE_TITLES, type LegalPage } from "@/lib/legal/types";
 
@@ -27,12 +29,12 @@ function longDate(date: string): string {
  * writes, so a reader can tell whose words they are.
  */
 export default async function LegalPageView({ page }: { page: LegalPage }) {
-  const content = await legalPageContent(page);
+  const [content, home] = await Promise.all([legalPageContent(page), homePagePublished()]);
   if (!content) notFound();
   const other: LegalPage = page === "privacy" ? "terms" : "privacy";
   return (
     <div className="mx-auto max-w-3xl px-6 py-12">
-      <Link href="/" className="text-sm font-medium text-muted-foreground hover:text-foreground hover:underline">
+      <Link href={home ? HOME_PATH : "/"} className="text-sm font-medium text-muted-foreground hover:text-foreground hover:underline">
         {content.name}
       </Link>
       <main className="mt-6">

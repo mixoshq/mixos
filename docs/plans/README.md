@@ -83,6 +83,7 @@ Current platform plans:
 | [`20261201_2211-connector-methods-last-used.md`](20261201_2211-connector-methods-last-used.md) | The connector dialog's Scopes tab goes; each method on the Methods tab shows its last call (when and which app, or why it failed or MixOS blocked it), read from `telemetry_events` through a new index (migration 0012), with "Scope refused" kept; an app's own OAuth grant asks for the same scopes as the shared one |
 | [`20261201_2332-optional-credential-fields.md`](20261201_2332-optional-credential-fields.md) | `"optional": true` on a connector's `credentialFields` entry (connector v1, changed in place): the form labels it "(optional)" and never requires it, "Already saved" is per field, readiness never waits for it, and the build refuses it on a key the connector authenticates or verifies webhooks with |
 | [`20270101_1600-legal-pages.md`](20270101_1600-legal-pages.md) | A public Privacy Policy (`/privacy`) and Terms of Service (`/terms`): starter texts an admin edits and publishes on Configuration, a section from each app and connector that is on (`legal/privacy.md`, `legal/terms.md`, checked at build and install), and links from the signed-out screens and the account menu |
+| [`20270101_2000-home-page.md`](20270101_2000-home-page.md) | A public home page (`/home`): a headline and introduction an admin publishes on Configuration, a part from each active app (`home.md`, checked at build and install), and links from the sign-in and legal pages |
 
 ## File naming
 

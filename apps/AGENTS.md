@@ -65,6 +65,8 @@ Read these once, then read the guides. Most agent failures come from ignoring th
 
 36. **If the app handles personal information, say so in `legal/privacy.md`.** It is the app's section of the install's public Privacy Policy, shown while the app is active; `legal/terms.md` is the same for the Terms of Service. Plain words, for the person whose data it is: what the app reads and why, what it stores and for how long, who it sends it to (an AI model included), and how to delete it. Every statement must be true of the code, so a change to what the app collects, keeps or sends changes the section too. Markdown with no heading above `###`, no HTML and no image, at most 32 KB: the page writes the section's heading from `name`, and the build and a Registry install refuse a file that breaks a rule. See [`docs/apps/architecture.md`](../docs/apps/architecture.md#legal-sections-legalprivacymd-legaltermsmd).
 
+37. **An app may describe itself on the install's public home page, in `home.md`.** It shows at `/home` while the app is active and an admin has published the page, headed with the manifest's `name` and `tagline`. Write it for a stranger: what the app does for them, and what it reads from any account they connect, and why. Same rules as a legal section (no heading above `###`, no HTML, no image), at most 16 KB. See [`docs/apps/architecture.md`](../docs/apps/architecture.md#home-page-section-homemd).
+
 Authoritative types: [`src/lib/apps/types.ts`](../src/lib/apps/types.ts). Canonical template: [`apps/_template/`](_template/).
 
 ---

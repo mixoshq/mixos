@@ -82,22 +82,28 @@ export function readLegalSections(
     throw new FatalManifestError(`${named(LEGAL_DIR)} is a symbolic link. It is a folder of Markdown files.`);
   }
   return LEGAL_PAGES.flatMap((page) => {
-    const file = path.join(dir, legalFile(page));
-    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (!stat) return [];
-    const name = named(legalFile(page));
-    if (!stat.isFile()) throw new FatalManifestError(`${name} is not a file. It is a Markdown file.`);
-    if (stat.size > LEGAL_SECTION_MAX_BYTES) {
-      throw new FatalManifestError(
-        `${name} is ${Math.ceil(stat.size / 1024)} KB, above the ${LEGAL_SECTION_MAX_BYTES / 1024} KB limit.`,
-      );
-    }
-    const text = fs.readFileSync(file, "utf-8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
-    if (text === "") throw new FatalManifestError(`${name} is empty. Write the section, or delete the file.`);
-    const problems = legalTextProblems(text);
-    if (problems.length > 0) {
-      throw new FatalManifestError(`${name} failed validation:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
-    }
-    return [{ page, ...of, text }];
+    const text = readPublicMarkdown(path.join(dir, legalFile(page)), named(legalFile(page)), LEGAL_SECTION_MAX_BYTES);
+    return text === null ? [] : [{ page, ...of, text }];
   });
+}
+
+/**
+ * One Markdown file an extension puts on a public page, held to the rules
+ * above, or null when there is none. Throws FatalManifestError for a file that
+ * breaks one, naming it as `name`. Also read by scripts/home-sections.ts.
+ */
+export function readPublicMarkdown(file: string, name: string, maxBytes: number): string | null {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile()) throw new FatalManifestError(`${name} is not a file. It is a Markdown file.`);
+  if (stat.size > maxBytes) {
+    throw new FatalManifestError(`${name} is ${Math.ceil(stat.size / 1024)} KB, above the ${maxBytes / 1024} KB limit.`);
+  }
+  const text = fs.readFileSync(file, "utf-8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (text === "") throw new FatalManifestError(`${name} is empty. Write the section, or delete the file.`);
+  const problems = legalTextProblems(text);
+  if (problems.length > 0) {
+    throw new FatalManifestError(`${name} failed validation:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  }
+  return text;
 }
